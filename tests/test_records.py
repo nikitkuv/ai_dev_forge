@@ -53,6 +53,13 @@ class RecordTests(Repository):
             records.records_write(self.root, packet, preview["preview_token"])
         self.assertFalse((self.root / self.plan).exists())
 
+    def test_planning_records_can_be_saved_with_unrelated_missing_mutation_run(self):
+        self.write("quality/mutation-testing/registry.yaml",
+                   "schema_version: 1\nnext_id: MUT-0002\nruns: [MUT-0001]\n")
+        self.create()
+        self.assertTrue((self.root / self.task).exists())
+        self.assertEqual(core.validate(self.root, True)["errors"], ["Missing mutation run record: MUT-0001"])
+
     def test_failed_validation_rolls_back_every_file(self):
         packet = self.packet()
         packet["files"][2]["content"] = packet["files"][2]["content"].replace("[{{id:first}}]", "[TASK-999]")

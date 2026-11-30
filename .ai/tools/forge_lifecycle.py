@@ -431,7 +431,7 @@ def mutation_apply(root, operation, updates, expected_token, moves=(), validator
 
 def _validate_project(root):
     from forge_core import validate
-    return validate(root, True)["errors"]
+    return validate(root, project=True, include_mutation_history=False)["errors"]
 
 
 def _split_frontmatter(content):

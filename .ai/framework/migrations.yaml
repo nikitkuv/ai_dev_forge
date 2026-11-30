@@ -84,3 +84,6 @@ versions:
     notes:
       - Named TASK recovery uses scoped context. Regenerated routing surfaces the existing local history search during execution.
       - Review packets share Git patches across both surfaces. Consumers of inline diff fields can select review-packet --format expanded.
+  "4.15.1":
+    notes:
+      - Project diagnostics check current run evidence for ordinary schema-2 campaign closure and flag duplicate mutation selections. Lifecycle transitions and canonical record writes run independently of mutation history.

@@ -52,6 +52,8 @@ Optional mutation campaigns are structurally checked by `validate --project`: MT
 
 Use `python .ai/tools/forge.py mutation-plan quality/mutation-testing/campaigns/MTC-0001.yaml` to inspect a schema-2 plan before discussing it with the user. The command prints the proposed selections, commands, limits and their hash. After the decision is recorded, add `--check-approval` to check the decision reference and hash before dispatch. Project validation also checks current evidence links for repaired findings at hardening closure.
 
+The planner rejects batches that repeat the same production paths, backend selector and effective exclusions, even with different tests. For ordinary schema-2 closure, project validation reads every current MUT record and checks its baseline, run outcome and normalized counts. Audit and hardening also require completed candidate analysis or evidence that no candidates exist. Superseded attempts stay in history. Use `validate --project` to diagnose mutation history. Lifecycle transitions and canonical record writes run their project checks independently of that history.
+
 ```text
 python .ai/tools/forge.py next-id --kind task|bug|inv|epic|adr|mut
 ```

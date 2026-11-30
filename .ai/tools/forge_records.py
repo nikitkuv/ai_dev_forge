@@ -304,7 +304,7 @@ def records_write(root, packet, apply_token=None):
             if record_snapshot(root) != baseline:
                 raise ForgeError("Records changed before write; regenerate preview")
         transaction.write(updates, recheck=recheck)
-        result = validate(root, True)
+        result = validate(root, project=True, include_mutation_history=False)
         if not result["passed"]:
             raise ForgeError("Record validation failed: " + "; ".join(result["errors"][:8]))
         declared = identity_check(root)["declarations"]

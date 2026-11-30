@@ -790,7 +790,7 @@ def process_followup_advisory(path, content):
             f"({root_cause or 'root cause unrecorded'} -> {fix_target or 'fix target unrecorded'})")
 
 
-def conformance_errors(root, contracts):
+def conformance_errors(root, contracts, *, include_mutation_history=True):
     """Mechanical shape checks that do not need the record inventory."""
     errors = []
     if within(root, "AGENTS.md").exists() and len(text(root, "AGENTS.md").splitlines()) > 150:
@@ -849,6 +849,8 @@ def conformance_errors(root, contracts):
                 errors.append(f"Archived {record['section']} row lacks ID/Status columns: {identity} in {ARCHIVE_PATH}")
             elif record["cells"]["Status"] not in terminal:
                 errors.append(f"Non-terminal archived row: {identity} is {record['cells']['Status']} in {ARCHIVE_PATH}")
+    if not include_mutation_history:
+        return errors
     registry = within(root, "quality/mutation-testing/registry.yaml")
     if registry.exists():
         data = load_yaml(root, "quality/mutation-testing/registry.yaml")
@@ -930,7 +932,7 @@ def record_structure_errors(root, record, contracts):
     return errors
 
 
-def validate(root, project=False):
+def validate(root, project=False, *, include_mutation_history=True):
     errors = []
     advisory = []
     manifest = load_yaml(root, ".ai/framework/manifest.yaml")
@@ -957,7 +959,7 @@ def validate(root, project=False):
                       for f in identity_result["findings"])
         records, problems = inventory(root, include_completed=True)
         errors.extend(problems)
-        errors.extend(conformance_errors(root, contracts))
+        errors.extend(conformance_errors(root, contracts, include_mutation_history=include_mutation_history))
         rule_drift = rules_check(root)
         rows = backlog_rows(root)
         roadmap = {}

@@ -1000,6 +1000,17 @@ class MutationTests(Repository):
         with self.assertRaisesRegex(core.ForgeError, "Single-writer"):
             lifecycle.transition_task(self.root, other, "IN PROGRESS")
 
+    def test_unrelated_task_transition_preserves_diagnosable_mutation_registry_error(self):
+        task = self.seeded(active=True)
+        registry = self.write("quality/mutation-testing/registry.yaml",
+                              "schema_version: 1\nnext_id: MUT-0002\nruns: [MUT-0001]\n")
+        before = registry.read_bytes()
+        preview = lifecycle.transition_task(self.root, task, "IN PROGRESS")
+        lifecycle.transition_task(self.root, task, "IN PROGRESS", apply_token=preview["preview_token"])
+        self.assertEqual(core.frontmatter(core.text(self.root, task))["status"], "IN PROGRESS")
+        self.assertEqual(registry.read_bytes(), before)
+        self.assertEqual(core.validate(self.root, project=True)["errors"], ["Missing mutation run record: MUT-0001"])
+
     def test_transition_epic_rolls_back_row_byte_identically_on_validation_failure(self):
         extra = "| EPIC-002 | Busy | TBD | — | — | P1 | READY | — | ACTIVE | — |"
         self.seeded(backlog_rows_extra=extra)
