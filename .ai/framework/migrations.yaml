@@ -80,3 +80,7 @@ versions:
   "4.14.2":
     notes:
       - Mutation campaigns discuss the exact plan before baseline and bind approval to its hash. Keep historical records intact. Open campaigns adopt schema 2 before further execution.
+  "4.15.0":
+    notes:
+      - Named TASK recovery uses scoped context. Regenerated routing surfaces the existing local history search during execution.
+      - Review packets share Git patches across both surfaces. Consumers of inline diff fields can select review-packet --format expanded.

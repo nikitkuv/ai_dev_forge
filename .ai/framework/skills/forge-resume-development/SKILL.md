@@ -7,10 +7,10 @@ description: Recover planned, active, or paused Forge development state after in
 
 ## Reconstruct state from durable evidence
 
-1. Run `python .ai/tools/forge.py context` and `validate --project`; consume every metadata page. For the active/paused TASK and Epic, obtain evidence-freshness verdicts from `evidence-check <TASK-path>` and `evidence-check --epic <EPIC-ID>` instead of recomputing fingerprints or comparing them by hand; treat `insufficient` and `stale` verdicts as evidence that must be rerun. Read `BACKLOG.md`, the selected active or paused plan, current TASK, relevant Git diff and linked ADR/INV sections. When a concrete question needs prior records beyond the explicit links, `python .ai/tools/forge.py query <terms>` returns ranked pointers across ADR/INT/INV/TASK and archived Backlog rows without loading bodies. Inventory every planned workspace through metadata; read bodies only for a concrete dependency, eligibility or consistency question. Optional integrations are read only for a relevant consumer. Do not invoke `context-collector` for successful mechanical recovery; use it only for unresolved cross-file interpretation. If Python is unavailable, collect the same bounded inventory with local tools without installing dependencies implicitly.
+1. Run `validate --project`. For a named TASK, run `python .ai/tools/forge.py context --task TASK-ID` and read its selected plan/TASK sections, dependencies, relevant Git diff and linked ADR/INV evidence. For project-wide recovery or work selection, run `context`, consume every metadata page and read `BACKLOG.md` in priority order. For the active/paused TASK and Epic check freshness with `evidence-check <TASK-path>` and `evidence-check --epic <EPIC-ID>`; rerun stale or insufficient evidence. For unresolved history questions run `python .ai/tools/forge.py query "<terms>" --workflow forge-resume-development` and read the relevant canonical sources. Limit integrations to relevant consumers and context-collector to unresolved interpretation. If Python is unavailable, collect equivalent evidence locally.
 2. Treat session history as optional context, never as the source of truth.
 3. Determine:
-   - every queued planned workspace in Backlog priority and row order, whether it is still `PLANNED + READY`, and its Epic Start dependencies and blockers;
+   - for project-wide recovery or work selection, every queued planned workspace in Backlog priority and row order, its `PLANNED + READY` eligibility, dependencies and blockers;
    - the active or paused Epic and whether its Backlog status matches its directory;
    - ordered Tasks and their sole lifecycle statuses;
    - each approved delivery track, rationale, fast eligibility/disqualifier evidence, escalation history, and legacy missing-track interpretation as standard;
@@ -44,7 +44,7 @@ For work explicitly linked to mutation findings, read the linked `MTC-NNNN` camp
 - Do not infer Forge lifecycle state from an external item. Canonical Backlog, plan, and TASK state wins; relationship repair or changed source coverage requires an explicit intake/Replan reconciliation.
 - Treat INV records as canonical research evidence, never as lifecycle authority. Report broken reciprocal references and re-evaluate affected TASK/Epic evidence when `fixed_directly` paths changed after that evidence was recorded.
 
-Present a compact recovery summary with canonical paths, the ordered planned queue and eligibility, current active/paused state, inconsistencies, unfinished changes, evidence that remains valid, evidence that must be rerun, and the next required user decision.
+Present the selected work's canonical paths, state, inconsistencies, unfinished changes, evidence freshness and next required decision. Include the ordered planned queue and eligibility for project-wide recovery.
 
 Do not modify canonical status merely to make files consistent. Apply corrections only through the appropriate lifecycle or Replan gate. Create no recovery or progress report file.
 

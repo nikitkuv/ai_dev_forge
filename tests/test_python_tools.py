@@ -129,6 +129,41 @@ class CoreTests(Repository):
         self.assertTrue(status["available"])
         self.assertEqual(status["changes"], [{"status": "??", "path": "unicode имя with spaces.txt"}])
 
+    def test_named_task_cli_limits_context_and_reports_ambiguity(self):
+        subprocess.run(["git", "init", "--quiet"], cwd=self.root, check=True)
+        task = "execution/active/EPIC-001-one/tasks/TASK-042-fix.md"
+        body = ("---\ndocument_type: task\nid: TASK-042\nepic_id: EPIC-001\nstatus: TODO\n"
+                "blocked_by: [TASK-041]\nknowledge_refs: [{ref: 'INV-0001#RF-01'}]\n---\n"
+                "## Goal\nRepair\n## Acceptance Criteria\nPass on retry.\n## Test Summary\nLarge report omitted.\n")
+        self.write(task, body)
+        self.write("execution/active/EPIC-001-one/plan.md",
+                   "---\ndocument_type: epic_plan\nepic_id: EPIC-001\n---\n## Ordered Task Sequence\n"
+                   "| Order | Task | Depends on |\n| --- | --- | --- |\n| 2 | `TASK-042` | TASK-041 |\n")
+        self.write("BACKLOG.md", "## Epic Roadmap\n| ID | Priority | Readiness | Status | Dependencies | Blocked by |\n"
+                   "| --- | --- | --- | --- | --- | --- |\n| EPIC-001 | P0 | READY | ACTIVE | — | — |\n")
+        self.write("investigations/INV-0002.md", "---\nid: INV-0002\nsubject: unrelated history\n---\n")
+        args = ["--root", str(self.root), "context", "--task", "TASK-042"]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(forge.main(args), 0)
+        result = json.loads(out.getvalue())
+        self.assertEqual(result["task"]["path"], task)
+        self.assertEqual(result["task_order"][0]["Depends on"], "TASK-041")
+        self.assertEqual(result["epic_rows"][0]["Status"], "ACTIVE")
+        self.assertEqual(result["knowledge_refs"][0]["ref"], "INV-0001#RF-01")
+        self.assertEqual(result["git"]["other_change_count"], 1)
+        self.assertIn("Pass on retry.", out.getvalue())
+        for unrelated in ("INV-0002", "Large report omitted", "next_offset"):
+            self.assertNotIn(unrelated, out.getvalue())
+        with self.assertRaisesRegex(core.ForgeError, "paginated"):
+            forge.main(args + ["--offset", "0"])
+        self.assertTrue(core.task_context(self.root, "TASK-404")["errors"])
+        archived = task.replace("/active/", "/completed/")
+        self.write(archived, body)
+        ambiguous = core.task_context(self.root, "TASK-042", include_completed=True)
+        self.assertEqual(set(ambiguous["candidates"]), {task, archived})
+        self.assertTrue(ambiguous["errors"])
+
     def test_source_validation_and_actual_task_states(self):
         self.consumer(False)
         self.assertTrue(core.validate(self.root)["passed"])
@@ -623,16 +658,68 @@ class LifecycleTests(Repository):
         self.write("src/service.py", "def run():\n    return 2\n")
         task = self.write_task("execution/active/EPIC-001-example/tasks/TASK-001.md", "TASK-001", "IN REVIEW")
         self.write(task, core.text(self.root, task).replace("BASE", base))
+        self.write("tests/test_service.py", "def test_run():\n    assert run() == 2\n")
         result = lifecycle.review_packet(self.root, task)
         self.assertEqual(result["fingerprints"]["whole_implementation"],
                          core.snapshot(self.root, ["src/service.py", "tests/test_service.py"])["fingerprint"])
         self.assertIn("return 2", result["diffs"]["whole_implementation"]["diff"])
         self.assertEqual(result["diffs"]["production_surface"]["paths"], 1)
+        args = ["--root", str(self.root), "review-packet", task]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(forge.main(args), 0)
+        compact = json.loads(out.getvalue())
+        self.assertEqual(out.getvalue().count("+    return 2"), 1)
+        self.assertEqual(len(compact["diff_blocks"]), 2)
+        self.assertEqual(result["fingerprints"], compact["fingerprints"])
+        for surface, view in compact["diffs"].items():
+            reconstructed = "".join(compact["diff_blocks"][i] for i in view["block_ids"])[:view["shown_chars"]]
+            self.assertEqual(reconstructed, result["diffs"][surface]["diff"])
+            self.assertEqual(view["diff_sha256"], core.digest(reconstructed.encode()))
+        expanded = io.StringIO()
+        with contextlib.redirect_stdout(expanded):
+            self.assertEqual(forge.main(args + ["--format", "expanded"]), 0)
+        self.assertEqual(json.loads(expanded.getvalue()), result)
+
+        # The whole surface can cut the same patch earlier than the production view.
+        changed = ["src/service.py", "tests/test_service.py"]
+        production = ["tests/test_service.py"]
+        limit = len(compact["diff_blocks"][0]) + 32
+        shared = lifecycle._review_diffs(self.root, base, changed, production, True, limit)
+        inline = lifecycle._review_diffs(self.root, base, changed, production, False, limit)
+        self.assertTrue(shared["diffs"]["whole_implementation"]["truncated"])
+        self.assertEqual(len(shared["diff_blocks"]), 2)
+        for surface, view in shared["diffs"].items():
+            shown = "".join(shared["diff_blocks"][i] for i in view["block_ids"])[:view["shown_chars"]]
+            self.assertEqual(shown, inline["diffs"][surface]["diff"])
         content = core.text(self.root, task).replace("production_review_paths: [src/service.py]",
                                                      "production_review_paths: []")
         self.write(task, content)
         with self.assertRaisesRegex(core.ForgeError, "Missing recorded input"):
             lifecycle.review_packet(self.root, task)
+
+    def test_shared_diff_preserves_surface_specific_renames_and_literal_untracked_paths(self):
+        def git(*args):
+            subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True)
+
+        git("init", "--quiet")
+        git("config", "diff.renames", "true")
+        self.write("old.txt", "unchanged contents\n")
+        git("add", "old.txt")
+        git("-c", "user.name=fixture", "-c", "user.email=fixture@example.org", "commit", "-qm", "base")
+        git("mv", "old.txt", "new.txt")
+        self.write("untracked [1].txt", "selected")
+        self.write("untracked 1.txt", "outside scope")
+        changed = ["old.txt", "new.txt", "untracked [1].txt"]
+        packet = lifecycle._review_diffs(self.root, "HEAD", changed, ["new.txt"], True)
+        views = packet["diffs"]
+        whole = "".join(packet["diff_blocks"][i] for i in views["whole_implementation"]["block_ids"])
+        production = "".join(packet["diff_blocks"][i] for i in views["production_surface"]["block_ids"])
+        self.assertIn("rename from old.txt", whole)
+        self.assertIn("new file mode", production)
+        self.assertEqual(views["whole_implementation"]["untracked"], ["untracked [1].txt"])
+        self.assertEqual(core.digest(whole.encode()), views["whole_implementation"]["diff_sha256"])
+        self.assertEqual(core.digest(production.encode()), views["production_surface"]["diff_sha256"])
 
     def test_checks_new_packet_is_accepted_by_executor(self):
         self.write("check.py", "print('ok')")
