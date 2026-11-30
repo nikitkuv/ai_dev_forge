@@ -36,6 +36,7 @@ def mutation_plan(campaign, require_approval=False):
     planned = []
     covered = set()
     batch_ids = set()
+    selection_owners = {}
     batches = campaign.get("batches")
     if not isinstance(batches, list) or not batches:
         raise ForgeError("Plan requires ordered batch selections")
@@ -47,7 +48,15 @@ def mutation_plan(campaign, require_approval=False):
         if not isinstance(identity, str) or not re.fullmatch(r"B\d{3,}", identity) or identity in batch_ids:
             raise ForgeError("Plan requires unique batch identities")
         batch_ids.add(identity)
-        covered.update(paths(selection, "production_paths"))
+        production = paths(selection, "production_paths")
+        exclusions = set(scope["exclusions"])
+        if "exclusions" in selection:
+            exclusions.update(paths(selection, "exclusions", required=False))
+        key = (frozenset(production), canonical(selection["backend_selector"]), frozenset(exclusions))
+        if key in selection_owners:
+            raise ForgeError(f"Duplicate mutation selection in {selection_owners[key]} and {identity}")
+        selection_owners[key] = identity
+        covered.update(production)
         if not paths(selection, "test_paths") <= set(scope["test_paths"]):
             raise ForgeError("Batch tests outside planned scope")
         planned.append({"id": batch.get("id"), "selection": selection})
@@ -71,6 +80,42 @@ def mutation_plan(campaign, require_approval=False):
     return {"plan": plan, "plan_hash": fingerprint}
 
 
+def closure_evidence_error(run, objective):
+    """Validate the measurement and, for analyzed objectives, its candidate ledger."""
+    baseline, result = run.get("baseline"), run.get("run")
+    if (not isinstance(baseline, dict) or baseline.get("outcome") != "passed"
+            or not isinstance(result, dict) or result.get("outcome") != "COMPLETED"):
+        return "closure requires a passing baseline and a completed current run"
+    metrics = run.get("results")
+    counts = ("generated", "killed", "survived", "no_coverage", "timeout", "invalid_or_error")
+    if not isinstance(metrics, dict) or any(type(metrics.get(k)) is not int or metrics[k] < 0 for k in counts):
+        return "closure requires normalized measurement counts"
+    if objective == "metrics_only":
+        return None
+
+    analysis = run.get("analysis")
+    if (not isinstance(analysis, dict) or analysis.get("authorized") is not True
+            or analysis.get("status") not in ("completed", "skipped_no_candidates")
+            or analysis.get("remaining_candidates", 0) != 0 or analysis.get("remaining_candidate_ids")):
+        return "closure requires authorized, complete analysis of current candidates"
+    candidates = metrics.get("candidates")
+    if not isinstance(candidates, list):
+        return "closure requires the normalized candidate list"
+    candidate_count = max(metrics["survived"] + metrics["no_coverage"], len(candidates))
+    analyzed = analysis.get("analyzed_candidate_ids", [])
+    if analysis["status"] == "skipped_no_candidates" and (candidate_count or analyzed):
+        return "analysis skipped despite recorded candidates"
+    if not isinstance(analyzed, list) or len(analyzed) < candidate_count:
+        return "current candidates are missing from the completed analysis"
+    # Compact records may carry plain IDs or structured backend evidence.
+    analyzed_ids = {item for item in analyzed if isinstance(item, str)}
+    for candidate in candidates:
+        identity = candidate.get("candidate_id", candidate.get("id")) if isinstance(candidate, dict) else candidate
+        if isinstance(identity, str) and identity not in analyzed_ids:
+            return "current candidates are missing from the completed analysis"
+    return None
+
+
 def verified_findings(root, campaign, batches):
     """Check repair claims against the current, successful full-batch attempt."""
     findings = campaign.get("findings")
@@ -80,8 +125,8 @@ def verified_findings(root, campaign, batches):
     recorded = {(str(f.get("run_id")), str(f.get("candidate_id"))) for f in findings
                 if isinstance(f, dict) and f.get("classification") == "actionable_test_gap"}
     for batch in batches:
-        attempts, current = batch.get("run_ids"), batch.get("current_run_ids")
-        if not isinstance(attempts, list) or not isinstance(current, list):
+        attempts = batch.get("run_ids")
+        if not isinstance(attempts, list) or not isinstance(batch.get("current_run_ids"), list):
             raise ForgeError("Invalid batch evidence lists")
         for ref in attempts:
             if not isinstance(ref, str) or not re.fullmatch(r"MUT-\d{4,}", ref):
@@ -94,13 +139,6 @@ def verified_findings(root, campaign, batches):
                 if not isinstance(item, dict) or (item.get("classification") == "actionable_test_gap"
                         and (ref, str(item.get("candidate_id"))) not in recorded):
                     raise ForgeError("Missing campaign finding for analyzed test gap")
-            if ref in current:
-                result, baseline = run.get("run"), run.get("baseline")
-                if (not isinstance(result, dict) or result.get("outcome") != "COMPLETED"
-                        or not isinstance(baseline, dict) or baseline.get("outcome") != "passed"
-                        or analysis.get("status") not in ("completed", "skipped_no_candidates")
-                        or analysis.get("remaining_candidates", 0) != 0):
-                    raise ForgeError("Hardening requires completed current measurements and analysis")
     for finding in findings:
         if not isinstance(finding, dict):
             raise ForgeError("Invalid finding record")
@@ -153,6 +191,7 @@ def campaign_errors(root, registry):
     run_ids = {item if isinstance(item, str) else item.get("id")
                for item in raw_runs if isinstance(item, (str, dict))}
     linked = {}
+    closure_objectives = {}
     for identity in sorted(valid & disk):
         try:
             campaign = load_yaml(root, f"{BASE}/campaigns/{identity}.yaml")
@@ -203,6 +242,9 @@ def campaign_errors(root, registry):
                         mutation_plan(campaign, require_approval=True)
                     except ForgeError as exc:
                         fail(str(exc))
+        closure = campaign.get("closure")
+        check_current = (campaign.get("schema_version") == 2 and campaign.get("status") == "completed"
+                         and isinstance(closure, dict) and closure.get("outcome") != "accepted_exceptions")
         for batch in batches:
             attempts = batch.get("run_ids", [])
             current = batch.get("current_run_ids", [])
@@ -212,6 +254,14 @@ def campaign_errors(root, registry):
                 continue
             if len(set(attempts)) != len(attempts) or not set(current).issubset(attempts):
                 fail("duplicate attempts or current evidence outside batch history")
+            if check_current:
+                if len(set(current)) != len(current):
+                    fail("duplicate current run evidence")
+                for ref in current:
+                    if re.fullmatch(r"MUT-\d{4,}", ref):
+                        closure_objectives[ref] = campaign.get("objective")
+                    else:
+                        fail(f"invalid current run identity: {ref}")
             for run_id in attempts:
                 if run_id in linked or run_id not in run_ids:
                     fail(f"duplicate or unregistered run link: {run_id}")
@@ -250,12 +300,20 @@ def campaign_errors(root, registry):
     for run_id in sorted(r for r in run_ids if isinstance(r, str) and re.fullmatch(r"MUT-\d{4,}", r)):
         path = within(root, f"{BASE}/runs/{run_id}.yaml")
         if not path.exists():
+            if run_id in closure_objectives:
+                errors.append(f"{run_id}: missing current closure evidence")
             continue # Existing registry validator reports missing runs.
         try:
             run = load_yaml(root, f"{BASE}/runs/{run_id}.yaml")
         except (OSError, ForgeError) as exc:
             errors.append(f"{run_id}: {exc}")
             continue
+        if run_id in closure_objectives:
+            if run.get("id") != run_id:
+                errors.append(f"{run_id}: current run identity mismatch")
+            error = closure_evidence_error(run, closure_objectives[run_id])
+            if error:
+                errors.append(f"{run_id}: {error}")
         link = run.get("campaign") or {}
         if not isinstance(link, dict):
             errors.append(f"{run_id}: campaign link must be a mapping")

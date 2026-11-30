@@ -6,11 +6,11 @@
 
 The main session is the strong orchestrator: it owns user communication, routing, gates and canonical writes. Subagents report to it, never spawn agents or change lifecycle state. Use the documentation language in `.ai/project.yaml`; control instructions and IDs stay English.
 
-Bootstrap: read `.ai/BOOTSTRAP.md`. Staged upgrade: read `.ai-next/MIGRATE.md`. Otherwise run `python .ai/tools/forge.py context` and read `BACKLOG.md`. Consume all inventory pages, then the selected plan, current TASK and relevant Git diff. Load planned workspace bodies only for concrete dependency/eligibility questions. Use `section` for relevant SPEC/ARCHITECTURE/ADR/INV excerpts.
+Bootstrap: read `.ai/BOOTSTRAP.md`. Upgrade: read `.ai-next/MIGRATE.md`. For a named TASK run `python .ai/tools/forge.py context --task TASK-ID`. For work selection run `context`, page the inventory and read `BACKLOG.md`. Read selected TASK/plan sections, linked evidence and relevant Git changes.
 
 Canonical owners: SPEC = behavior; ARCHITECTURE = architecture; BACKLOG = Epic priority/readiness/status, dependencies and defects; ADR = decision; plan = Task order and Epic evidence; TASK = Task state/evidence; INV = research. Git supplies actual changes. History, caches and external systems are not authoritative. Report contradictions; do not silently reconcile them.
 
-For prior experience, follow CONVENTIONS.md, Evidence-backed knowledge: bounded source-first retrieval, applicability checks and provenance; no automatic memory promotion.
+Read linked experience first. For an unanswered project-history question run `forge.py query "<terms>" --kind INV,ADR,TASK,PLAN,BUG --workflow <skill>`; open the source and apply CONVENTIONS.md, Evidence-backed knowledge.
 
 ## Python automation
 

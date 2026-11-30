@@ -18,11 +18,14 @@ On POSIX use `.forge-venv/bin/python`. Commands below use `python` to mean that 
 ```text
 python .ai/tools/forge.py context
 python .ai/tools/forge.py context --offset 30 --limit 30
+python .ai/tools/forge.py context --task TASK-042
 python .ai/tools/forge.py section execution/active/EPIC-001-example/tasks/TASK-001-example.md
 python .ai/tools/forge.py section execution/active/EPIC-001-example/tasks/TASK-001-example.md --heading "Verification Plan"
 ```
 
-Context returns parsed metadata, content hashes, relevant paths, Git status and explicit errors. It does not interpret dependencies or choose the next Task. Read all inventory pages and require the same inventory_fingerprint across them; restart inventory if files changed. Use Backlog priority/row order, not path order. Completed work is excluded unless `--include-completed` is supplied. Read active evidence and relevant dependencies/INV records, not every planned Task body. Linked paths are rejected for manual inspection. Git status uses a per-command safe.directory for the explicitly selected root and disables fsmonitor; it changes no global Git settings.
+For a known TASK, `--task` selects its metadata, goal, acceptance criteria, recorded gate and knowledge references, its plan and matching order/Backlog rows. Git reports changes to recorded implementation and canonical paths plus a count of other changes. Inspect `git status` when those paths may affect the assignment. Use `section` for additional evidence. Use `--include-completed` to include archived workspaces. Identity ambiguity and inventory errors are reported. A focused packet conveys no start or resume authorization.
+
+For work selection, ordinary `context` returns paginated inventory and Git status. Read all inventory pages and require the same inventory_fingerprint across them; restart inventory if files changed. Use Backlog priority/row order. Completed work is excluded unless `--include-completed` is supplied. Linked paths are rejected for manual inspection. Git status uses a per-command safe.directory for the explicitly selected root and disables fsmonitor.
 
 Section without `--heading` lists headings and line numbers. Selection matches exact ATX headings, includes nested headings and returns all duplicates. Fenced-code headings are ignored. `--offset`/`--limit` paginate characters; continue until `next_offset` is null, verifying source_sha256 remains unchanged. Missing sections fail explicitly. This is a source extractor, not a summary or full Markdown parser.
 
@@ -48,6 +51,8 @@ Source mode checks manifest uniqueness, source IDs and YAML/frontmatter syntax. 
 Optional mutation campaigns are structurally checked by `validate --project`: MTC registry/record identity, monotonic next ID, reciprocal batch/run links, finite budgets, candidate continuation IDs and basic closure consistency. Full scope coverage, fingerprint freshness, user authority, equivalence and verification still require the semantic checks in `.ai/framework/mutation-testing.md`. The helper never schedules batches or runs a mutation backend. Legacy run-only registries remain valid. MTC allocation is orchestrator-owned through the campaign registry; it is not a supported `next-id --kind` option.
 
 Use `python .ai/tools/forge.py mutation-plan quality/mutation-testing/campaigns/MTC-0001.yaml` to inspect a schema-2 plan before discussing it with the user. The command prints the proposed selections, commands, limits and their hash. After the decision is recorded, add `--check-approval` to check the decision reference and hash before dispatch. Project validation also checks current evidence links for repaired findings at hardening closure.
+
+The planner rejects batches that repeat the same production paths, backend selector and effective exclusions, even with different tests. For ordinary schema-2 closure, project validation reads every current MUT record and checks its baseline, run outcome and normalized counts. Audit and hardening also require completed candidate analysis or evidence that no candidates exist. Superseded attempts stay in history. Use `validate --project` to diagnose mutation history. Lifecycle transitions and canonical record writes run their project checks independently of that history.
 
 ```text
 python .ai/tools/forge.py next-id --kind task|bug|inv|epic|adr|mut
@@ -117,7 +122,7 @@ Reads the TASK's recorded Workflow State block, recomputes fingerprints for the 
 python .ai/tools/forge.py review-packet execution/active/EPIC-001-example/tasks/TASK-001.md
 ```
 
-Builds the compact Review Packet JSON from the recorded path classification, base revision, and evidence references: recomputed whole-implementation and production-surface fingerprints, bounded scoped Git diffs from the base revision to the working tree for both surfaces, missing-path and untracked-path reports, and classification warnings. The path classification is recorded input; the helper never classifies paths or judges review focus. Missing recorded inputs fail with the exact field name.
+The default packet includes both fingerprints, recorded path classification, missing and untracked paths, and a single array of Git patches (`diff_blocks`). Each surface has ordered zero-based `block_ids`, `shown_chars`, `truncated`, and the SHA-256 of its full scoped diff. Joining its blocks and slicing to `shown_chars` reproduces its bounded diff exactly, including when Git detects renames differently across surfaces. Inspect the remaining scoped Git diff when truncated and read untracked additions directly. Select `--format expanded` for the original inline `diffs.<surface>.diff` fields. Missing recorded inputs fail with the field name.
 
 ## Writing check packets
 

@@ -144,6 +144,72 @@ class CampaignTests(unittest.TestCase):
         self.campaign["batches"].reverse()
         self.assertIn("matching the current plan", " ".join(self.check()))
 
+    def test_duplicate_mutation_selection_is_independent_of_test_selection_and_path_order(self):
+        self.prepare_plan()
+        first, second = (b["selection"] for b in self.campaign["batches"])
+        self.campaign["scope"]["test_paths"].append("tests/extra.py")
+        first.update(production_paths=["a.py", "b.py"], backend_selector={"operator": "eq"})
+        second.update(production_paths=["b.py", "a.py"], test_paths=["tests/extra.py"],
+                      backend_selector={"operator": "eq"}, exclusions=[])
+        with self.assertRaisesRegex(ForgeError, "Duplicate mutation selection"):
+            mutation_plan(self.campaign)
+        second["backend_selector"] = {"operator": "lt"}
+        self.campaign["authorization"]["plan_hash"] = mutation_plan(self.campaign)["plan_hash"]
+        mutation_plan(self.campaign, require_approval=True)
+
+    def prepare_closure(self, objective, outcome):
+        self.prepare_plan()
+        batch = self.campaign["batches"][0]
+        batch["status"] = "closed"
+        self.campaign["scope"]["production_paths"] = batch["selection"]["production_paths"]
+        self.campaign.update(objective=objective, batches=[batch], status="completed",
+                             closure=dict(outcome=outcome, evidence_refs=[self.run["id"]], completed_at="2026-11-30"))
+        self.campaign["authorization"]["plan_hash"] = mutation_plan(self.campaign)["plan_hash"]
+        self.run.update(baseline={"outcome": "passed"}, run={"outcome": "COMPLETED"},
+                        results=dict(generated=1, killed=0, survived=1, no_coverage=0,
+                                     timeout=0, invalid_or_error=0, candidates=["m1"]),
+                        analysis={"status": "not_requested"})
+
+    def test_metrics_closure_requires_successful_current_measurements(self):
+        self.prepare_closure("metrics_only", "metrics_collected")
+        self.assertEqual(self.check(), [])
+        self.run["baseline"]["outcome"] = "failed"
+        self.assertIn("passing baseline", " ".join(self.check()))
+        self.run["baseline"]["outcome"] = "passed"
+        self.run["run"]["outcome"] = "BLOCKED"
+        self.assertIn("completed current run", " ".join(self.check()))
+        self.run["run"]["outcome"] = "COMPLETED"
+        del self.run["results"]
+        self.assertIn("normalized measurement counts", " ".join(self.check()))
+
+    def test_audit_closure_checks_each_current_run_and_candidate_evidence(self):
+        self.prepare_closure("audit", "analyzed")
+        self.run["analysis"].update(status="partial", authorized=True, remaining_candidates=1,
+                                    remaining_candidate_ids=["m1"])
+        self.assertIn("complete analysis", " ".join(self.check()))
+        self.run["analysis"].update(status="completed", remaining_candidates=0, remaining_candidate_ids=[],
+                                    analyzed_candidates=1, analyzed_candidate_ids=["wrong-id"])
+        self.assertIn("missing from the completed analysis", " ".join(self.check()))
+        self.run["analysis"]["analyzed_candidate_ids"] = ["m1"]
+        self.assertEqual(self.check(), [])
+        retry = copy.deepcopy(self.run)
+        retry.update(id="MUT-0002", run={"outcome": "BLOCKED"})
+        retry["campaign"].update(purpose="retry", predecessor_run_ids=["MUT-0001"])
+        self.write("runs/MUT-0002.yaml", retry)
+        batch = self.campaign["batches"][0]
+        self.registry.update(next_id="MUT-0003", runs=["MUT-0001", retry["id"]])
+        batch["run_ids"].append(retry["id"])
+        batch["current_run_ids"].append(retry["id"])
+        self.assertIn("MUT-0002: closure requires", " ".join(self.check()))
+        batch["current_run_ids"].remove(retry["id"])
+        self.assertEqual(self.check(), [])
+        self.run["analysis"] = {"status": "skipped_no_candidates", "authorized": True}
+        self.assertIn("skipped despite recorded candidates", " ".join(self.check()))
+        self.run["results"].update(survived=0, killed=1)
+        self.assertIn("skipped despite recorded candidates", " ".join(self.check()))
+        self.run["results"]["candidates"] = []
+        self.assertEqual(self.check(), [])
+
     def test_fix_returns_to_verification_then_next_batch(self):
         self.prepare_plan()
         first, second = self.campaign["batches"]
@@ -153,7 +219,9 @@ class CampaignTests(unittest.TestCase):
         self.campaign.update(status="waiting_for_fixes", findings=[finding])
         self.assertEqual(self.check(), [])
         verify = copy.deepcopy(self.run)
-        verify.update(id="MUT-0002", analysis={"status": "skipped_no_candidates"},
+        verify.update(id="MUT-0002", analysis={"status": "skipped_no_candidates", "authorized": True},
+                      results=dict(generated=1, killed=1, survived=0, no_coverage=0,
+                                   timeout=0, invalid_or_error=0, candidates=[]),
                       run={"outcome": "COMPLETED"}, baseline={"outcome": "passed"})
         verify["campaign"].update(purpose="verification", predecessor_run_ids=[self.run["id"]],
                                   full_batch_selection=first["selection"])

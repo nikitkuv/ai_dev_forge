@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 import sys
 
-from forge_core import ForgeError, budget, canonical, context, frontmatter, load_yaml, rules_check, section, snapshot, text, validate, within
+from forge_core import ForgeError, budget, canonical, context, frontmatter, load_yaml, rules_check, section, snapshot, task_context, text, validate, within
 
 
 def authorization(root, task_path):
@@ -44,8 +44,9 @@ def parser():
     c.add_argument("campaign", help="Campaign YAML path relative to the project root")
     c.add_argument("--check-approval", action="store_true")
     c = sub.add_parser("context", help="Compact metadata inventory; no model invocation")
-    c.add_argument("--offset", type=int, default=0)
-    c.add_argument("--limit", type=int, default=30)
+    c.add_argument("--task", metavar="TASK-ID", help="Return the named TASK, its Epic and acceptance criteria")
+    c.add_argument("--offset", type=int)
+    c.add_argument("--limit", type=int)
     c.add_argument("--include-completed", action="store_true")
     c = sub.add_parser("section", help="List headings or extract exact ATX section(s)")
     c.add_argument("path")
@@ -100,6 +101,8 @@ def parser():
     c.add_argument("--epic")
     c = sub.add_parser("review-packet", help="Assemble the compact Review Packet from recorded TASK data")
     c.add_argument("path")
+    c.add_argument("--format", choices=["compact", "expanded"], default="compact",
+                   help="Share Git patches between surfaces, or emit the original inline diffs")
     c = sub.add_parser("checks-new", help="Write or extend an approved-checks packet; explicit argv only")
     c.add_argument("output")
     c.add_argument("--stage", required=True, choices=["task", "epic"])
@@ -204,10 +207,16 @@ def main(argv=None):
             raise ForgeError("--task must identify a canonical TASK")
         if metric_task.get("delivery_track", "standard") not in ("fast", "standard"):
             raise ForgeError("Invalid metric TASK delivery track")
-    if getattr(args, "offset", 0) < 0 or getattr(args, "limit", 1) <= 0:
+    if (getattr(args, "offset", None) is not None and args.offset < 0 or
+            getattr(args, "limit", None) is not None and args.limit <= 0):
         raise ForgeError("offset must be non-negative and limit positive")
     if args.command == "context":
-        result = context(root, args.offset, args.limit, args.include_completed)
+        if args.task is not None:
+            if args.offset is not None or args.limit is not None:
+                raise ForgeError("--task cannot be paginated; omit --offset and --limit")
+            result = task_context(root, args.task, args.include_completed)
+        else:
+            result = context(root, args.offset or 0, args.limit or 30, args.include_completed)
     elif args.command == "section":
         result = section(root, args.path, args.heading, args.offset, args.limit)
     elif args.command == "fingerprint":
@@ -250,7 +259,7 @@ def main(argv=None):
         result = evidence_check_epic(root, args.epic) if args.epic else evidence_check(root, args.task)
     elif args.command == "review-packet":
         from forge_lifecycle import review_packet
-        result = review_packet(root, args.path)
+        result = review_packet(root, args.path, compact=args.format == "compact")
     elif args.command == "checks-new":
         from forge_runtime import checks_new
         argv = list(args.argv)

@@ -259,40 +259,68 @@ def _base_revision(content):
     raise ForgeError("Missing recorded input: Base revision in Implementation Summary")
 
 
-def _bounded_diff(root, base, paths, limit=65536):
+def _scoped_diff(root, base, paths):
     """Diff from the recorded base revision to the current working tree, scoped
     to explicit paths. Untracked additions are listed separately: Git cannot
     diff a path it does not track yet."""
-    if not paths:
-        return {"paths": 0, "diff": "", "truncated": False, "untracked": []}
-    result = git_capture(root, ["diff", "--no-color", base, "--"] + paths, timeout=60)
+    result = git_capture(root, ["--literal-pathspecs", "diff", "--no-color", base, "--"] + paths, timeout=60)
     if result["exit_code"]:
         raise ForgeError(f"Git diff failed for base {base!r}: {result['stderr'].strip() or result['stdout'].strip()}")
-    listing = git_capture(root, ["ls-files", "--others", "--exclude-standard", "--"] + paths, timeout=30)
-    untracked = [line for line in listing["stdout"].splitlines() if line] if not listing["exit_code"] else []
+    listing = git_capture(root, ["--literal-pathspecs", "ls-files", "-z", "--others", "--exclude-standard", "--"] + paths, timeout=30)
+    if listing["exit_code"]:
+        raise ForgeError(f"Unable to list untracked review paths: {listing['stderr'].strip()}")
+    untracked = [path for path in listing["stdout"].split("\0") if path]
     diff = result["stdout"]
-    return {"paths": len(paths), "diff": diff[:limit], "truncated": len(diff) > limit,
-            "untracked": untracked, "diff_sha256": digest(diff.encode())}
+    return {"paths": len(paths), "diff": diff, "untracked": untracked, "diff_sha256": digest(diff.encode())}
 
 
-def review_packet(root, task_path):
+def _review_diffs(root, base, changed, production, compact, limit=65536):
+    diffs, blocks, indices = {}, [], {}
+    for surface, paths in (("whole_implementation", changed), ("production_surface", production)):
+        view = _scoped_diff(root, base, paths)
+        diff = view.pop("diff")
+        view["truncated"] = len(diff) > limit
+        diffs[surface] = view
+        if not compact:
+            view["diff"] = diff[:limit]
+            continue
+        # Index exact Git patches, not filenames: rename detection can differ by surface.
+        view["block_ids"] = []
+        remaining = min(limit, len(diff))
+        view["shown_chars"] = remaining
+        for block in re.split(r"(?m)(?=^diff --git )", diff):
+            if not remaining:
+                break
+            if not block:
+                continue
+            shown = block[:remaining]
+            if block not in indices:
+                indices[block] = len(blocks)
+                blocks.append(shown)
+            index = indices[block]
+            if len(shown) > len(blocks[index]):
+                blocks[index] = shown
+            view["block_ids"].append(index)
+            remaining -= len(shown)
+    return {"diffs": diffs, **({"diff_blocks": blocks} if compact else {})}
+
+
+def review_packet(root, task_path, compact=False):
     """Assemble the compact Review Packet JSON from recorded TASK data.
 
     Uses the recorded path classification as input; never classifies paths,
     judges review focus, or validates review protocol."""
     content, meta, state = _task_state(root, task_path)
     packet = state.get("review_packet") or {}
-    missing = [field for field, value in (("review_packet.changed_paths", packet.get("changed_paths")),
-                                          ("review_packet.production_review_paths", packet.get("production_review_paths")),
-                                          ("review_packet.supporting_evidence_paths", packet.get("supporting_evidence_paths")))
-               if not value]
-    if missing:
-        raise ForgeError("Missing recorded input: " + ", ".join(missing))
-    changed = [p for p in packet["changed_paths"] if isinstance(p, str)]
-    production = [p for p in packet["production_review_paths"] if isinstance(p, str)]
-    supporting = [p for p in packet["supporting_evidence_paths"] if isinstance(p, str)]
-    if not changed or not production:
-        raise ForgeError("Missing recorded input: empty changed or production path list")
+    for field in ("changed_paths", "production_review_paths", "supporting_evidence_paths"):
+        paths = packet.get(field)
+        if not isinstance(paths, list) or (not paths and field != "supporting_evidence_paths"):
+            raise ForgeError(f"Missing recorded input: review_packet.{field}")
+        if not all(isinstance(path, str) and path.strip() for path in paths):
+            raise ForgeError(f"Invalid path in review_packet.{field}")
+    changed = packet["changed_paths"]
+    production = packet["production_review_paths"]
+    supporting = packet["supporting_evidence_paths"]
     base = _base_revision(content)
     whole = snapshot(root, changed)
     production_snap = snapshot(root, production)
@@ -308,8 +336,7 @@ def review_packet(root, task_path):
                                        if f["kind"] == "missing"}),
               "classification_warnings": {"production_supporting_overlap": overlap,
                                           "ambiguous_without_rationale": len(ambiguous)},
-              "diffs": {"whole_implementation": _bounded_diff(root, base, changed),
-                        "production_surface": _bounded_diff(root, base, production)}}
+              **_review_diffs(root, base, changed, production, compact)}
     return result
 
 
@@ -404,7 +431,7 @@ def mutation_apply(root, operation, updates, expected_token, moves=(), validator
 
 def _validate_project(root):
     from forge_core import validate
-    return validate(root, True)["errors"]
+    return validate(root, project=True, include_mutation_history=False)["errors"]
 
 
 def _split_frontmatter(content):

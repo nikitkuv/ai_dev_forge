@@ -2,19 +2,11 @@
 
 ## Purpose
 
-Upgrade a consumer repository from an active `.ai/` bundle using an already staged `.ai-next/`, a local Forge clone, or an explicitly approved remote release. The default user workflow stages `.ai-next/` directly inside the consumer repository with the documented clone-and-copy command and then hands the rest to the agent. The migration itself is deterministic local tooling; this router tells the agent how to drive the command and interpret its findings. The user does not operate preview tokens or compose apply commands.
+Upgrade a consumer repository from an active `.ai/` bundle using an already staged `.ai-next/`, a local Forge clone, or an explicitly approved remote release. The agent stages the requested release, runs the local preview, groups outstanding decisions, and asks for final approval of the resolved plan.
 
 ## Agent-First Entry Point
 
-The normal request is made from the consumer repository after the staging command has created `.ai-next/`:
-
-```text
-Read .ai-next/MIGRATE.md and migrate AI Development Forge in this repository.
-Preview it yourself, ask only for real decisions and final approval, then apply it yourself.
-Do not ask me to copy preview tokens or assemble commands.
-```
-
-No separate persistent Forge clone is required for this path: the staging command uses a temporary sparse clone and leaves only `.ai-next/` in the consumer. A local clone remains an alternative. In that layout the user may open either repository and explicitly name the other path; never assume the Forge clone itself is the target unless the user says so. The user's request naming local source and target is sufficient authority to read and stage them. If the user asks the agent itself to fetch a remote/latest release, clone or download only with the applicable explicit authority.
+Start in the consumer repository. A request to update from a named remote and branch authorizes fetching that source. A named local Forge clone or an existing staged release also works. If opened in a Forge clone, require an identified consumer target.
 
 ## Prepare the Layout
 
@@ -25,7 +17,7 @@ The target starts with an active old release and must be staged as follows:
 .ai-next/  # staged new release bundle
 ```
 
-In the default workflow `.ai-next/` already exists because the user ran the documented staging command. If it does not exist and the user instead named a local release clone, the agent copies that clone's `.ai/` directory to `.ai-next/` using the platform-specific local-copy procedure in `MIGRATION.md`. Before copying, verify both manifests and require the source version to be newer. The staged bundle must contain only release/framework-owned content: never import `project.yaml`, `framework.lock`, `custom/`, `integrations/`, `local/`, or any other project-owned state from a source consumer. Do not copy the release over the active `.ai/` before preview and approval.
+If staging is needed, copy the release bundle from the named local clone or fetch the explicitly requested remote ref into a temporary sparse clone and select its .ai/ directory. Before copying, verify both manifests and require the source version to be newer. The staged bundle must contain only release/framework-owned content: never import `project.yaml`, `framework.lock`, `custom/`, `integrations/`, `local/`, or any other project-owned state from a source consumer. Do not copy the release over the active `.ai/` before preview and approval.
 
 If `.ai-next/` already exists, inspect its manifest and origin instead of overwriting it. Stop on a source or version mismatch. Do not ask the user to perform these staging steps.
 

@@ -537,6 +537,73 @@ def context(root, offset=0, limit=30, include_completed=False):
             "read_next": ["BACKLOG.md"] + [r["path"] for r in page if r["path"].startswith(("execution/active/", "execution/paused/"))]}
 
 
+def task_context(root, task_id, include_completed=False):
+    """Select canonical evidence for a named TASK without exporting the queue."""
+    from forge_records import cell_id, target_identity
+
+    if not re.fullmatch(r"TASK-\d+", task_id):
+        raise ForgeError("Expected an exact TASK identifier, e.g. TASK-042")
+    records, errors = inventory(root, include_completed)
+    matches = [r for r in records if r["path"].startswith("execution/") and
+               task_id in (r["metadata"].get("id"), target_identity(r["path"]))]
+    if len(matches) != 1:
+        return {"errors": errors + [f"Expected one {task_id} in selected inventory, found {len(matches)}"],
+                "candidates": [r["path"] for r in matches]}
+    task = matches[0]
+    task_path = Path(task["path"])
+    workspace = task_path.parent.parent
+    plan_path = (workspace / "plan.md").as_posix()
+    epic = task["metadata"].get("epic_id")
+    if (task_path.parent.name != "tasks" or task["metadata"].get("id") != task_id
+            or target_identity(task["path"]) != task_id or not epic or target_identity(plan_path) != epic):
+        errors.append(f"Task identity or workspace mismatch: {task['path']}")
+    plan = next((r for r in records if r["path"] == plan_path), None)
+    task_order = []
+    if not plan or plan["metadata"].get("epic_id") != epic:
+        errors.append(f"Missing or mismatched Epic plan: {plan_path}")
+    else:
+        plan_content = text(root, plan_path)
+        if digest(plan_content.encode()) != plan["sha256"]:
+            raise ForgeError(f"Epic plan changed during context collection: {plan_path}; retry")
+        task_order = [row for row in table_rows(plan_content, "Ordered Task Sequence", {"Task"}, optional=True)
+                      if cell_id(row["Task"]) == task_id]
+
+    archived = task["path"].startswith("execution/completed/")
+    try:
+        rows = backlog_rows(root)
+        if archived:
+            rows.extend(entry["cells"] for entry in archived_backlog_rows(root, "Epic Roadmap"))
+        epic_rows = [row for row in rows if cell_id(row["ID"]) == epic]
+        if len(epic_rows) != 1:
+            errors.append(f"Expected one Backlog row for {epic}, found {len(epic_rows)}")
+    except (ForgeError, OSError, UnicodeError) as exc:
+        errors.append(str(exc))
+        epic_rows = []
+
+    content = text(root, task["path"])
+    if digest(content.encode()) != task["sha256"]:
+        raise ForgeError(f"Task changed during context collection: {task['path']}; retry")
+    meta = frontmatter(content)
+    headings = sections(content)
+    excerpts = [s["content"] for s in headings if s["heading"] in ("Goal", "Acceptance Criteria")]
+    state = workflow_state(content) if any(s["heading"] == "Workflow State" for s in headings) else {}
+    git = git_status(root)
+    if git["available"]:
+        relevant = {task["path"], plan_path, "BACKLOG.md"}
+        if archived:
+            relevant.add(ARCHIVE_PATH)
+        relevant.update((state.get("review_packet") or {}).get("changed_paths") or [])
+        changes = git.pop("changes")
+        git["recorded_path_changes"] = [c for c in changes if c["path"] in relevant or c.get("from") in relevant]
+        git["other_change_count"] = len(changes) - len(git["recorded_path_changes"])
+    else:
+        errors.append("Git status unavailable: " + git["error"])
+    return {"scope": "named task context, not lifecycle approval", "task": task, "plan": plan,
+            "epic_rows": epic_rows, "task_order": task_order, "task_sections": excerpts,
+            "current_gate": state.get("current_gate"), "knowledge_refs": meta.get("knowledge_refs", []),
+            "git": git, "errors": errors}
+
+
 RULES_DECLARATION = ".ai/custom/rules.yaml"
 
 
@@ -723,7 +790,7 @@ def process_followup_advisory(path, content):
             f"({root_cause or 'root cause unrecorded'} -> {fix_target or 'fix target unrecorded'})")
 
 
-def conformance_errors(root, contracts):
+def conformance_errors(root, contracts, *, include_mutation_history=True):
     """Mechanical shape checks that do not need the record inventory."""
     errors = []
     if within(root, "AGENTS.md").exists() and len(text(root, "AGENTS.md").splitlines()) > 150:
@@ -782,6 +849,8 @@ def conformance_errors(root, contracts):
                 errors.append(f"Archived {record['section']} row lacks ID/Status columns: {identity} in {ARCHIVE_PATH}")
             elif record["cells"]["Status"] not in terminal:
                 errors.append(f"Non-terminal archived row: {identity} is {record['cells']['Status']} in {ARCHIVE_PATH}")
+    if not include_mutation_history:
+        return errors
     registry = within(root, "quality/mutation-testing/registry.yaml")
     if registry.exists():
         data = load_yaml(root, "quality/mutation-testing/registry.yaml")
@@ -863,7 +932,7 @@ def record_structure_errors(root, record, contracts):
     return errors
 
 
-def validate(root, project=False):
+def validate(root, project=False, *, include_mutation_history=True):
     errors = []
     advisory = []
     manifest = load_yaml(root, ".ai/framework/manifest.yaml")
@@ -890,7 +959,7 @@ def validate(root, project=False):
                       for f in identity_result["findings"])
         records, problems = inventory(root, include_completed=True)
         errors.extend(problems)
-        errors.extend(conformance_errors(root, contracts))
+        errors.extend(conformance_errors(root, contracts, include_mutation_history=include_mutation_history))
         rule_drift = rules_check(root)
         rows = backlog_rows(root)
         roadmap = {}

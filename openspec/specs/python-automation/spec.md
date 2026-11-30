@@ -16,6 +16,12 @@ Forge SHALL ship optional project-local Python 3.11+ helpers inside the framewor
 - **AND** it invokes context-collector only for unresolved interpretation
 - **AND** pagination, unreadable files and missing Git evidence remain visible.
 
+#### Scenario: Resume a named Task
+- **WHEN** an orchestrator requests `context --task TASK-ID`
+- **THEN** the helper returns the selected Task, its plan and matching plan-order and Backlog rows, acceptance criteria, recorded gate and knowledge references
+- **AND** reports changes to recorded paths and the count of other Git changes without exporting the unrelated queue
+- **AND** reports missing or ambiguous identity and inventory errors; project-wide recovery and validation remain available.
+
 ### Requirement: Helpers preserve semantic authority
 
 Python output SHALL declare its mechanical coverage and limitations. It SHALL NOT establish user approval, choose affected scope, prove test integrity, invent lifecycle transitions or replace independent review. Fast/standard delivery tracks and Epic Validation/fuzzing retain their assurance requirements.
@@ -115,6 +121,12 @@ The packet helper SHALL build a compact Review Packet for a TASK from its record
 #### Scenario: Packet built from recorded classification
 - **WHEN** a TASK records classified paths, base revision, and evidence references
 - **THEN** the helper emits the packet with recomputed fingerprints and scoped diffs without re-reading the full TASK body into orchestrator context
+
+#### Scenario: Shared patches in review transport
+- **WHEN** both review surfaces include an identical Git patch
+- **THEN** the compact CLI packet transmits the patch once, with ordered references for each surface, full diff hashes and explicit truncation
+- **AND** each bounded diff can be reconstructed exactly, including when surface-specific rename detection differs
+- **AND** `--format expanded` provides the original inline diff representation.
 
 #### Scenario: Recorded path missing on disk
 - **WHEN** a recorded fingerprint input path no longer exists
