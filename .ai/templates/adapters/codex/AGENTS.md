@@ -10,7 +10,7 @@ Bootstrap: read `.ai/BOOTSTRAP.md`. Upgrade: read `.ai-next/MIGRATE.md`. For a n
 
 Canonical owners: SPEC = behavior; ARCHITECTURE = architecture; BACKLOG = Epic priority/readiness/status, dependencies and defects; ADR = decision; plan = Task order and Epic evidence; TASK = Task state/evidence; INV = research. Git supplies actual changes. History, caches and external systems are not authoritative. Report contradictions; do not silently reconcile them.
 
-Read linked experience first. For an unanswered project-history question run `forge.py query "<terms>" --kind INV,ADR,TASK,PLAN,BUG --workflow <skill>`; open the source and apply CONVENTIONS.md, Evidence-backed knowledge.
+Read linked records first. For unresolved history, run `forge.py query "<terms>" --kind INV,ADR,TASK,PLAN,BUG --workflow <skill>` before scanning directories or bulk-reading records. Verify matches in the source per `.ai/CONVENTIONS.md`.
 
 ## Python automation
 
@@ -24,7 +24,7 @@ Opt-in check reuse needs approved complete inputs, unchanged commands/runtime/en
 
 Require explicit approval for SPEC, ARCHITECTURE, BACKLOG, plans, ADR acceptance, Epic Start, Replan, Task Start, Task Acceptance and Epic Acceptance. Enums/transitions come from `.ai/framework/contracts.yaml`. Prior explicit authorization remains valid within scope; do not ask twice. A bounded Task Start grant must match `task-start-check` and ordinary dependencies/blockers/eligibility; it grants no acceptance, commit, Replan or Epic Start.
 
-Plan Approval leaves an approved workspace in `execution/planned/` and Epic PLANNED. Epic Start separately moves one eligible workspace to active and updates Backlog as one recoverable operation. Run no more than one code-writing Task at a time. Task Acceptance never starts the next Task without explicit authorization for both decisions. Do not activate the next Epic automatically.
+Plan Approval leaves the Epic PLANNED in `execution/planned/`. At Epic Start offer one Git branch for all its Tasks. Activation moves one eligible workspace to active and updates Backlog atomically. Run one code-writing Task at a time. Task Acceptance and the next Task Start each need explicit authorization. Never activate the next Epic automatically.
 
 Never commit before explicit Task Acceptance and DONE. Under `manual`, require separate scoped commit authorization; under `auto_commit_after_acceptance`, commit only the accepted Task. Preserve unrelated changes. Task checks are focused/affected/scoped; full regression/global checks belong to Epic Validation, followed by applicable fuzzing and Epic Acceptance.
 

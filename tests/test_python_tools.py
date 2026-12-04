@@ -1042,6 +1042,38 @@ class MutationTests(Repository):
         self.assertFalse((self.root / "execution/active/EPIC-001-example").exists())
         self.assertEqual(core.text(self.root, "BACKLOG.md"), before_backlog)
 
+    def test_epic_branch_is_bound_at_start_and_checked_after_switch(self):
+        self.seeded()
+        def git(*args):
+            subprocess.run(["git", *args], cwd=self.root, capture_output=True, check=True)
+
+        git("init", "--quiet", "-b", "main")
+        git("-c", "user.name=Forge Test", "-c", "user.email=t@example.com",
+            "commit", "--allow-empty", "-m", "Base")
+        branch = "epic/EPIC-001-example"
+        git("switch", "-c", branch)
+        preview = lifecycle.epic_start(self.root, "EPIC-001", branch=branch)
+        git("switch", "main")
+        with self.assertRaisesRegex(core.ForgeError, "expects Git branch"):
+            lifecycle.epic_start(self.root, "EPIC-001", preview["preview_token"], branch=branch)
+        git("switch", branch)
+        lifecycle.epic_start(self.root, "EPIC-001", preview["preview_token"], branch=branch)
+        task = "execution/active/EPIC-001-example/tasks/TASK-001.md"
+        ctx = core.task_context(self.root, "TASK-001")
+        self.assertEqual(ctx["plan"]["metadata"]["git_branch"], branch)
+        self.assertEqual(ctx["git"]["branch"], branch)
+        self.assertFalse(ctx["errors"])
+        for checkout in (["main"], ["--detach", "HEAD"]):
+            git("switch", *checkout)
+            self.assertIn("expects Git branch", " ".join(core.task_context(self.root, "TASK-001")["errors"]))
+            with self.assertRaisesRegex(core.ForgeError, "expects Git branch"):
+                lifecycle.transition_task(self.root, task, "IN PROGRESS")
+            with self.assertRaisesRegex(core.ForgeError, "expects Git branch"):
+                lifecycle.commit_scoped(self.root, task, authorized=True)
+            self.assertEqual(core.git_capture(self.root, ["diff", "--cached", "--name-only"])["stdout"], "")
+        git("switch", branch)
+        self.assertIn("preview_token", lifecycle.transition_task(self.root, task, "IN PROGRESS"))
+
     def test_epic_start_preconditions(self):
         extra = "| EPIC-002 | Dep | TBD | — | — | P1 | READY | — | PLANNED | — |"
         task = self.seeded(backlog_rows_extra=extra)
@@ -1517,6 +1549,38 @@ class SearchIndexTests(Repository):
         again = index.query(self.root, "latency")
         self.assertEqual(again["freshness"]["status"], "current")
         self.assertTrue(again["results"])
+
+    def test_equal_size_edit_with_preserved_mtime_refreshes_every_source_shape(self):
+        self.seeded()
+        index.reconcile(self.root)
+        expected = {"ADR-001", "EPIC-002", "BUG-007", "BUG-003"}
+        for name in ("decisions/ADR-001-token-cache.md", "BACKLOG.md", "BACKLOG-ARCHIVE.md"):
+            path = self.root / name
+            stamp = path.stat()
+            path.write_bytes(path.read_bytes().replace(b"latency", b"refresh"))
+            os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        self.assertFalse(index.status(self.root)["fresh"])
+        hit = index.query(self.root, "refresh", kinds=["ADR", "EPIC", "BUG"])
+        self.assertEqual({row["id"] for row in hit["results"]}, expected)
+        old = index.query(self.root, "latency", kinds=["ADR", "EPIC", "BUG"])
+        self.assertEqual(old["results"], [])
+        self.assertEqual(old["freshness"]["updated"], 0)
+
+    def test_unreadable_source_excluded_until_it_can_be_verified_again(self):
+        self.seeded()
+        index.reconcile(self.root)
+        path = self.root / "BACKLOG.md"
+        original = path.read_bytes()
+        path.write_bytes(b"\xff")
+        hit = index.query(self.root, "latency", kinds=["BUG"])
+        self.assertEqual([row["id"] for row in hit["results"]], ["BUG-003"])
+        self.assertEqual(hit["freshness"]["status"], "incomplete")
+        self.assertIn("BACKLOG.md", hit["freshness"]["errors"][0])
+        self.assertFalse(index.status(self.root)["fresh"])
+        path.write_bytes(original)
+        recovered = index.query(self.root, "latency", kinds=["BUG"])
+        self.assertEqual(recovered["freshness"]["status"], "current")
+        self.assertEqual({row["id"] for row in recovered["results"]}, {"BUG-003", "BUG-007"})
 
     def test_fts5_unavailability_is_reported_not_swallowed(self):
         self.seeded()

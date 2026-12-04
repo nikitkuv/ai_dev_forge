@@ -5,6 +5,8 @@ description: Execute one approved Forge TASK through its fast or standard delive
 
 # Run One TASK
 
+Before editing or delegating writes, compare the Epic plan's optional `git_branch` with the checkout in `context --task`. Use that branch for every Task. If a bound Epic has a branch mismatch or detached HEAD, locate the agreed checkout before continuing. Plans without a branch follow the project's existing Git policy.
+
 ## Mechanical work and compact evidence
 
 For the assigned TASK, run `python .ai/tools/forge.py context --task TASK-ID`. Follow its research and knowledge references. If a decision, failure mode or prior fix is still unclear, search before repeating the investigation: `python .ai/tools/forge.py query "<component or symptom>" --kind INV,ADR,TASK,PLAN,BUG --workflow forge-run-task`. Open the relevant canonical section and check applicability before passing it to the implementer.

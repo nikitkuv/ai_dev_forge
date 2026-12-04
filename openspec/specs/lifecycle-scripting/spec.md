@@ -34,6 +34,8 @@ The helper SHALL verify, before applying a transition: the target status is a le
 
 Epic activation and completion SHALL execute as one logical operation: move the workspace directory between `execution/` states, update the Epic's Backlog row, and re-run structural validation. Epic completion and cancellation SHALL additionally move the Backlog row into `BACKLOG-ARCHIVE.md` — creating the archive file if absent — inside the same logical operation, so the live Backlog never retains a terminal Epic row after apply. Any failure during the operation SHALL restore the complete prior state — directory location, Backlog row, and archive file. A crashed partial operation SHALL be recoverable and recovery SHALL refuse to overwrite subsequent user edits.
 
+In a Git checkout, the orchestrator SHALL offer a dedicated branch for the Epic, reuse of an existing branch, or continuation without binding. For a selected branch, Epic Start preview and apply SHALL verify the checkout and persist the branch in the moved plan. Task transitions and scoped commits on a different branch or detached HEAD SHALL report the mismatch before writing. Legacy plans without a branch remain usable.
+
 #### Scenario: Epic Start happy path
 - **WHEN** Epic Start is applied for an eligible `PLANNED + READY` Epic with satisfied dependencies
 - **THEN** the workspace moves to `execution/active/`, the Backlog row becomes `ACTIVE`, and validation passes as one reported transition

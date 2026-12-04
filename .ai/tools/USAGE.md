@@ -231,6 +231,7 @@ python .ai/tools/forge.py backlog stale-rows --older-than 90
 python .ai/tools/forge.py transition task execution/active/EPIC-001-example/tasks/TASK-001.md --to "IN PROGRESS"
 python .ai/tools/forge.py transition epic EPIC-001 --to VALIDATING
 python .ai/tools/forge.py epic-start EPIC-001
+python .ai/tools/forge.py epic-start EPIC-001 --branch epic/EPIC-001-login
 python .ai/tools/forge.py epic-complete EPIC-001
 python .ai/tools/forge.py accept-record execution/active/EPIC-001-example/tasks/TASK-001.md \
   --by user --decision-ref "chat decision 2026-09-10" --notes "verified manually" --resolve-bug BUG-001
@@ -246,7 +247,7 @@ python .ai/tools/forge.py index rebuild
 python .ai/tools/forge.py index status
 ```
 
-`query` returns ranked pointers — identifier, kind, canonical path, BM25 score, and a short snippet — never record bodies. It searches one derived index over all durable records (ADR, INT, INV, TASK, plan, plus live and archived Backlog rows, including `execution/completed/`), so results rank against each other across kinds. Filters: `--kind` (comma-separated `TASK,INV,INT,ADR,PLAN,EPIC,BUG`), `--area` (exact recorded area), `--since` (`YYYY-MM` or `YYYY-MM-DD` floor on recorded dates; undated records drop out only when the filter is set). The index lives at `.ai/local/index.db`, is rebuilt automatically whenever missing, stale, or corrupt, and is refreshed incrementally (modification time plus content hash) before every query — no maintenance ritual. It is a cache, never evidence: read the canonical file behind a result before relying on it. Results are fully offline, standard-library only, and deterministic; a Python build without SQLite FTS5 reports search as unavailable and nothing else breaks. Read explicit references first; query only surfaces mechanical matches.
+`query` returns ranked pointers — identifier, kind, canonical path, BM25 score, and a short snippet — never record bodies. It searches one derived index over all durable records (ADR, INT, INV, TASK, plan, plus live and archived Backlog rows, including `execution/completed/`), so results rank against each other across kinds. Filters: `--kind` (comma-separated `TASK,INV,INT,ADR,PLAN,EPIC,BUG`), `--area` (exact recorded area), `--since` (`YYYY-MM` or `YYYY-MM-DD` floor on recorded dates; undated records drop out only when the filter is set). The index lives at `.ai/local/index.db`, is rebuilt automatically whenever missing, stale, or corrupt, and hashes every discovered source before each query. Changed files are reindexed even when timestamps are preserved. Discovery, read or parse errors set `freshness.status` to `incomplete` and appear in `freshness.errors`. The results cover only successfully verified sources. It is a cache, never evidence: read the canonical file behind a result before relying on it. Results are fully offline, standard-library only, and deterministic; a Python build without SQLite FTS5 reports search as unavailable and nothing else breaks. Read explicit references first; query only surfaces mechanical matches.
 
 ## Scoped commits
 

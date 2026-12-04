@@ -3,6 +3,7 @@ document_type: epic_plan
 document_status: draft
 language: "<language-code>"
 epic_id: EPIC-NNN
+git_branch:
 created_at: "<YYYY-MM-DD>"
 approved_at:
 research_refs: []

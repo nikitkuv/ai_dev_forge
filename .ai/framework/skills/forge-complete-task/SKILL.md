@@ -37,6 +37,8 @@ When the user rejected or corrected the delivery despite green checks, record th
 
 ## Apply Git policy
 
+Verify the checkout matches the plan's `git_branch` when recorded, including immediately before an authorized manual commit. Keep each accepted Task's changes and tests together with a descriptive commit message.
+
 Read `git.policy` from `.ai/project.yaml`. Execute the commit through `commit-scoped <TASK-path>`: it stages exactly the recorded scope, reports unrelated changes it excludes, and commits only under `auto_commit_after_acceptance` with explicit authorization and a `DONE` status. Under `manual` it prints the exact staged set and proposed message and performs no commit.
 
 The commit gate follows Task Acceptance; it never precedes or constitutes user acceptance. Do not commit the TASK while it is awaiting acceptance.

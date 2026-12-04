@@ -117,6 +117,8 @@ Multiple planned workspaces may coexist. Backlog priority and row order, not dir
 
 ## Epic Start Gate
 
+Include the Epic branch offer from `forge-prepare-epic` in the start decision. Name the base and proposed branch, offer reuse or opt-out, and preserve existing changes. For an agreed branch, switch before previewing and pass the same `--branch` to both `epic-start` calls.
+
 Epic Start may follow immediately or occur in a later session. Before requesting it, verify:
 
 - the Epic is still `PLANNED + READY`;

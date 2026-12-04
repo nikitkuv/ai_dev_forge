@@ -344,7 +344,7 @@ def inventory(root, include_completed=False):
                     meta = frontmatter(content)
                     fields = ("id", "epic_id", "document_type", "document_status", "definition_status", "status",
                               "delivery_track", "blocked_by", "research_refs", "outcome", "subject", "area",
-                              "relevant_paths", "origin", "promoted_to", "sources")
+                              "relevant_paths", "origin", "promoted_to", "sources", "git_branch")
                     record = {"path": path, "sha256": digest(content.encode()),
                               "metadata": {key: meta[key] for key in fields if key in meta}}
                     if "reusable_findings" in meta:
@@ -354,6 +354,20 @@ def inventory(root, include_completed=False):
                 except (ForgeError, OSError, UnicodeError) as exc:
                     errors.append(f"{path}: {exc}")
     return sorted(records, key=lambda r: r["path"]), errors
+
+
+def current_git_branch(root):
+    head = git_capture(root, ["symbolic-ref", "--quiet", "HEAD"])
+    if head["exit_code"] == 1:
+        return None  # Detached HEAD.
+    if head["exit_code"]:
+        raise ForgeError("Cannot determine Git branch: " + head["stderr"].strip())
+    return head["stdout"].rstrip("\r\n").removeprefix("refs/heads/")
+
+
+def check_epic_branch(expected, actual):
+    if expected is not None and actual != expected:
+        raise ForgeError(f"Epic expects Git branch {expected!r}; current checkout: {actual or 'detached HEAD'}")
 
 
 def git_status(root):
@@ -373,8 +387,8 @@ def git_status(root):
                 item["from"] = chunks[index]
             changes.append(item)
             index += 1
-        return {"available": True, "changes": changes}
-    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"available": True, "changes": changes, "branch": current_git_branch(root)}
+    except (OSError, subprocess.TimeoutExpired, ForgeError) as exc:
         return {"available": False, "error": str(exc)}
 
 
@@ -403,13 +417,13 @@ def table_rows(content, heading, required, optional=False):
     return result
 
 
-def backlog_rows(root):
-    return table_rows(text(root, "BACKLOG.md"), "Epic Roadmap",
+def backlog_rows(root, *, content=None):
+    return table_rows(text(root, "BACKLOG.md") if content is None else content, "Epic Roadmap",
                       {"ID", "Priority", "Readiness", "Status", "Dependencies", "Blocked by"})
 
 
-def defect_rows(root):
-    return table_rows(text(root, "BACKLOG.md"), "Defect Queue", {"ID", "Status"}, optional=True)
+def defect_rows(root, *, content=None):
+    return table_rows(text(root, "BACKLOG.md") if content is None else content, "Defect Queue", {"ID", "Status"}, optional=True)
 
 
 ARCHIVE_PATH = "BACKLOG-ARCHIVE.md"
@@ -589,6 +603,11 @@ def task_context(root, task_id, include_completed=False):
     state = workflow_state(content) if any(s["heading"] == "Workflow State" for s in headings) else {}
     git = git_status(root)
     if git["available"]:
+        if plan and not archived:
+            try:
+                check_epic_branch(plan["metadata"].get("git_branch"), git["branch"])
+            except ForgeError as exc:
+                errors.append(str(exc))
         relevant = {task["path"], plan_path, "BACKLOG.md"}
         if archived:
             relevant.add(ARCHIVE_PATH)

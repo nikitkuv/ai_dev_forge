@@ -15,7 +15,7 @@ import yaml
 
 from forge_core import (ARCHIVE_PATH, TERMINAL_BUG_STATUSES, TERMINAL_EPIC_STATUSES, ForgeError, Transaction,
                         archived_backlog_rows, archive_append, atomic_replace, backlog_rows, canonical, defect_rows,
-                        digest, frontmatter, git_capture, inventory, load_yaml, process_followup_values, sections,
+                        check_epic_branch, current_git_branch, digest, frontmatter, git_capture, inventory, load_yaml, process_followup_values, sections,
                         snapshot, table_rows, text, within, workflow_state, yaml_value)
 
 ID_FORMATS = {"task": ("TASK-", 3), "bug": ("BUG-", 3), "inv": ("INV-", 4), "int": ("INT-", 4),
@@ -632,6 +632,13 @@ def _contracts(root):
     return load_yaml(root, ".ai/framework/contracts.yaml")
 
 
+def _check_plan_branch(root, plan_path):
+    if within(root, plan_path).is_file():
+        expected = frontmatter(text(root, plan_path)).get("git_branch")
+        if expected is not None:
+            check_epic_branch(expected, current_git_branch(root))
+
+
 def transition_task(root, task_path, target, apply_token=None):
     """Mechanically transition one TASK; authorization and evidence stay outside."""
     contracts = _contracts(root)
@@ -639,6 +646,7 @@ def transition_task(root, task_path, target, apply_token=None):
         raise ForgeError(f"Invalid target status: {target}")
     if target == "DONE":
         raise ForgeError("Use accept-record for AWAITING USER ACCEPTANCE -> DONE")
+    _check_plan_branch(root, Path(task_path).parent.parent / "plan.md")
     content = text(root, task_path)
     meta = frontmatter(content)
     source = meta.get("status")
@@ -855,7 +863,7 @@ def _workspace_directory(root, state, epic_id):
     return matches[0].relative_to(Path(root).resolve()).as_posix()
 
 
-def epic_start(root, epic_id, apply_token=None):
+def epic_start(root, epic_id, apply_token=None, *, branch=None):
     """Atomically move one approved planned workspace to active and update the Backlog."""
     row = _epic_row(root, epic_id)
     if row["Status"] != "PLANNED" or row["Readiness"] != "READY":
@@ -874,6 +882,13 @@ def epic_start(root, epic_id, apply_token=None):
     moves = [(planned, f"execution/active/{name}")]
     from forge_records import relocation_links
     updates = relocation_links(root, *moves[0])
+    plan_path = f"{planned}/plan.md"
+    if branch is not None:
+        check_epic_branch(branch, current_git_branch(root))
+        plan = updates.get(plan_path, text(root, plan_path).encode()).decode()
+        updates[plan_path] = _with_frontmatter(plan, {"git_branch": branch}).encode()
+    else:
+        _check_plan_branch(root, plan_path)
     lines = updates.get("BACKLOG.md", text(root, "BACKLOG.md").encode()).decode().splitlines(keepends=True)
     _edit_backlog_status(root, lines, epic_id, "ACTIVE")
     updates["BACKLOG.md"] = "".join(lines).encode()
@@ -889,6 +904,7 @@ def epic_complete(root, epic_id, apply_token=None):
     if row["Status"] != "AWAITING EPIC ACCEPTANCE":
         raise ForgeError("Epic completion requires AWAITING EPIC ACCEPTANCE")
     active = _workspace_directory(root, "execution/active", epic_id)
+    _check_plan_branch(root, f"{active}/plan.md")
     name = active.split("/")[-1]
     moves = [(active, f"execution/completed/{name}")]
     from forge_records import relocation_links
@@ -979,6 +995,7 @@ def accept_record(root, task_path, accepted_by, decision_ref, notes=None, resolv
     """Record explicit user acceptance facts and transition only this TASK to DONE."""
     if not accepted_by or not decision_ref:
         raise ForgeError("Acceptance requires an accepting user/role and a decision reference")
+    _check_plan_branch(root, Path(task_path).parent.parent / "plan.md")
     contracts = _contracts(root)
     content = text(root, task_path)
     meta = frontmatter(content)
@@ -1050,6 +1067,7 @@ def _head_paths(root):
 
 def commit_scoped(root, task_path, message=None, paths=None, authorized=False):
     """Stage exactly the recorded scope; commit only under the configured policy."""
+    _check_plan_branch(root, Path(task_path).parent.parent / "plan.md")
     config = within(root, ".ai/project.yaml")
     policy = load_yaml(root, ".ai/project.yaml").get("git", {}).get("policy", "manual") if config.exists() else "manual"
     content = text(root, task_path)

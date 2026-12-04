@@ -5,6 +5,8 @@ description: Recover planned, active, or paused Forge development state after in
 
 # Resume Development
 
+Read the plan's optional `git_branch` and compare it with the current checkout before resuming writes. A mismatch or detached HEAD calls for locating the agreed checkout while preserving local changes. For a queued Epic, use the branch offer in `forge-prepare-epic` at Epic Start.
+
 ## Reconstruct state from durable evidence
 
 1. Run `validate --project`. For a named TASK, run `python .ai/tools/forge.py context --task TASK-ID` and read its selected plan/TASK sections, dependencies, relevant Git diff and linked ADR/INV evidence. For project-wide recovery or work selection, run `context`, consume every metadata page and read `BACKLOG.md` in priority order. For the active/paused TASK and Epic check freshness with `evidence-check <TASK-path>` and `evidence-check --epic <EPIC-ID>`; rerun stale or insufficient evidence. For unresolved history questions run `python .ai/tools/forge.py query "<terms>" --workflow forge-resume-development` and read the relevant canonical sources. Limit integrations to relevant consumers and context-collector to unresolved interpretation. If Python is unavailable, collect equivalent evidence locally.
