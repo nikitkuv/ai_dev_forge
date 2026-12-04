@@ -166,6 +166,7 @@ def parser():
     transition_epic.add_argument("--apply", metavar="PREVIEW_TOKEN")
     c = sub.add_parser("epic-start", help="Atomic planned-to-active workspace move plus Backlog transition")
     c.add_argument("epic_id")
+    c.add_argument("--branch", help="Record the agreed local branch; it must already be checked out")
     c.add_argument("--apply", metavar="PREVIEW_TOKEN")
     c = sub.add_parser("epic-complete", help="Atomic active-to-completed workspace move plus Backlog transition")
     c.add_argument("epic_id")
@@ -300,7 +301,7 @@ def main(argv=None):
             result = transition_epic(root, args.epic_id, args.to, args.apply)
     elif args.command == "epic-start":
         from forge_lifecycle import epic_start
-        result = epic_start(root, args.epic_id, args.apply)
+        result = epic_start(root, args.epic_id, args.apply, branch=args.branch)
     elif args.command == "epic-complete":
         from forge_lifecycle import epic_complete
         result = epic_complete(root, args.epic_id, args.apply)

@@ -6,16 +6,16 @@ return ranked pointers (identifier, kind, path, score, snippet), never record
 bodies. Standard library only; no model calls, no network, no embeddings."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 import os
 from pathlib import Path
-import re
 import sqlite3
 
-from forge_core import (ARCHIVE_PATH, ForgeError, archived_backlog_rows, backlog_rows, canonical, defect_rows,
-                        digest, frontmatter, text, within)
+from forge_core import (ARCHIVE_PATH, ForgeError, archive_records, backlog_rows, canonical, defect_rows,
+                        digest, frontmatter, within)
 
 INDEX_PATH = ".ai/local/index.db"
-SCHEMA_VERSION = 2  # Rebuild older caches that may retain replaced FTS rows.
+SCHEMA_VERSION = 3  # Cache the digest of the exact source bytes used to generate each record.
 INVENTORY_ROOTS = ["execution/planned", "execution/active", "execution/paused", "execution/completed",
                    "investigations", "intents"]
 KIND_BY_TYPE = {"task": "TASK", "investigation": "INV", "intent": "INT", "epic_plan": "PLAN"}
@@ -42,7 +42,7 @@ def _open(root):
         conn.execute("""CREATE TABLE IF NOT EXISTS records(
             path TEXT PRIMARY KEY, id TEXT NOT NULL, kind TEXT NOT NULL, subject TEXT,
             area TEXT, status TEXT, outcome TEXT, created_at TEXT, updated_at TEXT,
-            epic_id TEXT, refs TEXT, mtime REAL NOT NULL, sha256 TEXT NOT NULL, fts_rowid INTEGER NOT NULL)""")
+            epic_id TEXT, refs TEXT, source_sha256 TEXT NOT NULL, sha256 TEXT NOT NULL, fts_rowid INTEGER NOT NULL)""")
         conn.execute("CREATE INDEX IF NOT EXISTS records_kind ON records(kind)")
         try:
             conn.execute("CREATE VIRTUAL TABLE IF NOT EXISTS records_fts USING fts5(text, id UNINDEXED)")
@@ -55,6 +55,8 @@ def _open(root):
         return conn
     except sqlite3.DatabaseError as exc:
         conn.close()
+        if getattr(exc, "sqlite_errorcode", None) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+            raise ForgeError(f"Search index is busy: {exc}") from exc
         raise _RebuildNeeded(f"index unreadable: {exc}") from exc
     except BaseException:
         conn.close()
@@ -69,18 +71,18 @@ def _first_heading(content):
 
 
 def _record(path, ident, kind, body, subject=None, area=None, status=None, outcome=None,
-            created_at=None, updated_at=None, epic_id=None, refs=None, mtime=0.0):
+            created_at=None, updated_at=None, epic_id=None, refs=None):
     fields = {"id": ident, "kind": kind, "subject": subject, "area": area, "status": status, "outcome": outcome,
               "created_at": str(created_at) if created_at is not None else None,
               "updated_at": str(updated_at) if updated_at is not None else None,
               "epic_id": epic_id, "refs": refs, "body": body}
     sha = digest(canonical(fields).encode())
-    return {"path": path, "mtime": float(mtime), "sha256": sha,
-            "fts_rowid": int(sha[:15], 16), **{key: value for key, value in fields.items() if key != "body"},
+    return {"path": path, "sha256": sha,
+            "fts_rowid": int(digest(path.encode())[:15], 16), **{key: value for key, value in fields.items() if key != "body"},
             "text": f"{subject or ''}\n{body}".strip()}
 
 
-def _frontmatter_record(path, content, mtime):
+def _frontmatter_record(path, content):
     meta = frontmatter(content)
     document = meta.get("document_type")
     kind = KIND_BY_TYPE.get(document)
@@ -96,126 +98,87 @@ def _frontmatter_record(path, content, mtime):
                    area=meta.get("area") if isinstance(meta.get("area"), str) else None,
                    status=meta.get("status") or meta.get("document_status"),
                    outcome=meta.get("outcome"), created_at=meta.get("created_at"), updated_at=meta.get("updated_at"),
-                   epic_id=meta.get("epic_id"), refs=canonical(refs) if refs else None, mtime=mtime)
+                   epic_id=meta.get("epic_id"), refs=canonical(refs) if refs else None)
 
 
-def _backlog_unit(root, name, section_rows, kind, subject_column):
-    """Records for one Backlog file: one synthetic path per row, one mtime per file."""
-    source = within(root, name)
-    if not source.exists():
-        return {}, []
-    mtime = source.stat().st_mtime
-    prefix = f"{name}#"
-    records, errors = {}, []
-    try:
-        for row in section_rows(root):
-            ident = str(row.get("ID", "")).strip("`")
-            if not ident:
-                continue
-            body = " ".join(f"{key}: {value}" for key, value in row.items())
-            records[prefix + ident] = _record(prefix + ident, ident, kind, body,
-                                              subject=row.get(subject_column) or ident,
-                                              status=row.get("Status"), epic_id=ident if kind == "EPIC" else None,
-                                              mtime=mtime)
-    except (ForgeError, OSError) as exc:
-        errors.append(f"{name}: {exc}")
-    return records, errors
-
-
-def _archive_unit(root):
-    source = within(root, ARCHIVE_PATH)
-    if not source.exists():
-        return {}, []
-    mtime = source.stat().st_mtime
-    prefix = f"{ARCHIVE_PATH}#"
-    records, errors = {}, []
-    try:
-        for entry in archived_backlog_rows(root):
-            cells = entry["cells"]
-            ident = str(cells.get("ID", "")).strip("`")
-            if not ident:
-                continue
-            kind = "EPIC" if entry["section"] == "Epic Roadmap" else "BUG"
-            subject_column = "Epic and intended outcome" if kind == "EPIC" else "Problem"
-            body = f"{entry['year']} " + " ".join(f"{key}: {value}" for key, value in cells.items())
-            records[f"{prefix}{entry['year']}#{ident}"] = _record(
-                f"{prefix}{entry['year']}#{ident}", ident, kind, body,
-                subject=cells.get(subject_column) or ident, status=cells.get("Status"),
-                epic_id=ident if kind == "EPIC" else None, mtime=mtime)
-    except (ForgeError, OSError) as exc:
-        errors.append(f"{ARCHIVE_PATH}: {exc}")
-    return records, errors
+def _backlog_records(root, name, content):
+    if name == ARCHIVE_PATH:
+        entries = archive_records(content)
+    else:
+        entries = ({"section": section, "cells": row}
+                   for section, read_rows in (("Epic Roadmap", backlog_rows), ("Defect Queue", defect_rows))
+                   for row in read_rows(root, content=content))
+    records = {}
+    for entry in entries:
+        cells = entry["cells"]
+        ident = str(cells.get("ID", "")).strip("`")
+        if not ident:
+            continue
+        epic = entry["section"] == "Epic Roadmap"
+        path = f"{name}#"
+        body = " ".join(f"{key}: {value}" for key, value in cells.items())
+        if "year" in entry:
+            path += f"{entry['year']}#"
+            body = f"{entry['year']} {body}"
+        path += ident
+        records[path] = _record(path, ident, "EPIC" if epic else "BUG", body,
+                                subject=cells.get("Epic and intended outcome" if epic else "Problem") or ident,
+                                status=cells.get("Status"), epic_id=ident if epic else None)
+    return records
 
 
 def _discover(root):
-    """{unit: mtime} for every indexable source; Backlog files are row-unit prefixes ending in '#'."""
-    found = {}
+    """Enumerate indexable files and report directories that could not be inspected."""
+    found, errors = [], []
     resolved = Path(root).resolve()
-    for directory in INVENTORY_ROOTS:
-        base = within(root, directory)
-        if not base.exists():
-            continue
-        for walk_root, dirs, files in os.walk(base, followlinks=False):
-            dirs.sort()
-            for filename in sorted(files):
-                if filename.endswith(".md"):
-                    path = Path(walk_root) / filename
-                    found[path.relative_to(resolved).as_posix()] = path.stat().st_mtime
-    decisions = within(root, "decisions")
-    if decisions.exists():
-        for path in sorted(decisions.glob("ADR-*.md")):
-            found[path.relative_to(resolved).as_posix()] = path.stat().st_mtime
-    for name in ("BACKLOG.md", ARCHIVE_PATH):
-        source = within(root, name)
-        if source.exists():
-            found[name + "#"] = source.stat().st_mtime
-    return found
-
-
-def _collect(root, discover, cached):
-    """Split sources into (fresh records to parse, unchanged record paths, errors).
-
-    A stored mtime that still matches the file skips re-parsing; anything else is
-    re-read from the canonical file. Units absent from discovery are removals."""
-    fresh, unchanged, errors = {}, set(), []
-    for unit, mtime in discover.items():
-        if unit.endswith("#"):
-            prefix = unit
-            rows = {path: value for path, value in cached.items() if path.startswith(prefix)}
-            if rows and all(value[0] == mtime for value in rows.values()):
-                unchanged.update(rows)
-            else:
-                if prefix == "BACKLOG.md#":
-                    for section_rows, kind, column in ((backlog_rows, "EPIC", "Epic and intended outcome"),
-                                                       (defect_rows, "BUG", "Problem")):
-                        records, problems = _backlog_unit(root, "BACKLOG.md", section_rows, kind, column)
-                        fresh.update(records)
-                        errors.extend(problems)
-                else:
-                    records, problems = _archive_unit(root)
-                    fresh.update(records)
-                    errors.extend(problems)
-            continue
-        if cached.get(unit) and cached[unit][0] == mtime:
-            unchanged.add(unit)
-            continue
+    for directory in [*INVENTORY_ROOTS, "decisions"]:
         try:
-            content = within(root, unit).read_text(encoding="utf-8-sig")
-            fresh[unit] = _frontmatter_record(unit, content, mtime)
-        except (ForgeError, OSError, UnicodeError) as exc:
-            errors.append(f"{unit}: {exc}")
-    return fresh, unchanged, errors
-
-
-def _read_cached(conn):
-    return {path: (mtime, sha) for path, mtime, sha in
-            conn.execute("SELECT path, mtime, sha256 FROM records").fetchall()}
+            base = within(root, directory)
+            base.stat()
+            for walk_root, dirs, files in os.walk(base, onerror=lambda exc: errors.append(str(exc))):
+                dirs.sort()
+                if directory == "decisions":
+                    dirs.clear()
+                    files = [name for name in files if name.startswith("ADR-")]
+                for name in sorted(files):
+                    if name.endswith(".md"):
+                        found.append((Path(walk_root) / name).relative_to(resolved).as_posix())
+        except FileNotFoundError:
+            continue
+        except (OSError, ForgeError) as exc:
+            errors.append(f"{directory}: {exc}")
+    for name in ("BACKLOG.md", ARCHIVE_PATH):
+        try:
+            within(root, name).stat()
+            found.append(name)
+        except FileNotFoundError:
+            continue
+        except (OSError, ForgeError) as exc:
+            errors.append(f"{name}: {exc}")
+    return found, errors
 
 
 def _plan(root, conn):
-    cached = _read_cached(conn)
-    discover = _discover(root)
-    fresh, unchanged, errors = _collect(root, discover, cached)
+    cached = dict(conn.execute("SELECT path, source_sha256 FROM records"))
+    sources, errors = _discover(root)
+    fresh, unchanged = {}, set()
+    for source in sources:
+        try:
+            data = within(root, source).read_bytes()
+            source_sha = digest(data)
+            backlog = source in ("BACKLOG.md", ARCHIVE_PATH)
+            paths = [p for p in cached if p.startswith(source + "#")] if backlog else [source]
+            if paths and all(cached.get(p) == source_sha for p in paths):
+                unchanged.update(paths)
+                continue
+            content = data.decode("utf-8-sig")
+            records = (_backlog_records(root, source, content) if backlog else
+                       {source: _frontmatter_record(source, content)})
+            for record in records.values():
+                record["source_sha256"] = source_sha
+            fresh.update(records)
+        except (ForgeError, OSError, UnicodeError) as exc:
+            errors.append(f"{source}: {exc}")
     removed = set(cached) - set(fresh) - unchanged
     return fresh, unchanged, removed, errors
 
@@ -227,22 +190,19 @@ def _write(conn, fresh, removed):
             conn.execute("DELETE FROM records_fts WHERE rowid = ?", (row[0],))
         conn.execute("DELETE FROM records WHERE path = ?", (path,))
     for record in fresh.values():
-        old = conn.execute("SELECT fts_rowid FROM records WHERE path = ?", (record["path"],)).fetchone()
-        if old:
-            conn.execute("DELETE FROM records_fts WHERE rowid = ?", (old[0],))
         conn.execute("""INSERT OR REPLACE INTO records(path, id, kind, subject, area, status, outcome,
-                        created_at, updated_at, epic_id, refs, mtime, sha256, fts_rowid)
+                        created_at, updated_at, epic_id, refs, source_sha256, sha256, fts_rowid)
                         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                      (record["path"], record["id"], record["kind"], record["subject"], record["area"],
                       record["status"], record["outcome"], record["created_at"], record["updated_at"],
-                      record["epic_id"], record["refs"], record["mtime"], record["sha256"], record["fts_rowid"]))
+                      record["epic_id"], record["refs"], record["source_sha256"], record["sha256"], record["fts_rowid"]))
         conn.execute("DELETE FROM records_fts WHERE rowid = ?", (record["fts_rowid"],))
         conn.execute("INSERT INTO records_fts(rowid, text, id) VALUES(?,?,?)",
                      (record["fts_rowid"], record["text"], record["id"]))
-    conn.commit()
 
 
-def reconcile(root):
+@contextmanager
+def _reconciled(root):
     """Bring the index in line with canonical files; rebuild deterministically when unusable."""
     try:
         conn = _open(root)
@@ -250,14 +210,22 @@ def reconcile(root):
         within(root, INDEX_PATH).unlink(missing_ok=True)
         conn = _open(root)
     try:
+        conn.execute("BEGIN IMMEDIATE")
         fresh, unchanged, removed, errors = _plan(root, conn)
         if fresh or removed:
             _write(conn, fresh, removed)
         total = conn.execute("SELECT count(*) FROM records").fetchone()[0]
-        return {"status": "current", "total": total, "updated": len(fresh), "removed": len(removed),
-                "reused_unchanged": len(unchanged), "errors": errors}
+        yield conn, {"status": "incomplete" if errors else "current", "total": total,
+                     "updated": len(fresh), "removed": len(removed),
+                     "reused_unchanged": len(unchanged), "errors": errors}
+        conn.commit()
     finally:
         conn.close()
+
+
+def reconcile(root):
+    with _reconciled(root) as (_, freshness):
+        return freshness
 
 
 def rebuild(root):
@@ -275,8 +243,8 @@ def status(root):
                 "records": 0, "errors": []}
     try:
         fresh, unchanged, removed, errors = _plan(root, conn)
-        return {"index_exists": True, "records": _read_cached(conn) and len(_read_cached(conn)),
-                "fresh": not fresh and not removed, "pending_updates": len(fresh),
+        return {"index_exists": True, "records": conn.execute("SELECT count(*) FROM records").fetchone()[0],
+                "fresh": not errors and not fresh and not removed, "pending_updates": len(fresh),
                 "pending_removals": len(removed), "errors": errors}
     finally:
         conn.close()
@@ -301,9 +269,7 @@ def query(root, query_text, kinds=None, area=None, since=None, limit=20, match="
     if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
         raise ForgeError("Query limit must be positive")
     expression = _match_expression(query_text, match)
-    freshness = reconcile(root)
-    conn = _connect(root)
-    try:
+    with _reconciled(root) as (conn, freshness):
         filters, parameters = ["records_fts MATCH ?"], [expression]
         if kinds is not None:
             filters.append("r.kind IN (" + ",".join("?" for _ in kinds) + ")")
@@ -323,8 +289,6 @@ def query(root, query_text, kinds=None, area=None, since=None, limit=20, match="
         return {"query": query_text, "filters": {"kind": kinds, "area": area, "since": since},
                 "match": match, "freshness": freshness, "results": results, "returned": len(results),
                 "note": "Ranked pointers only; read the canonical file before relying on any record"}
-    finally:
-        conn.close()
 
 
 def query_observed(root, query_text, kinds=None, area=None, since=None, limit=20, match="all", workflow=None):
@@ -340,7 +304,8 @@ def query_observed(root, query_text, kinds=None, area=None, since=None, limit=20
                 raise ForgeError("Unknown search workflow")
             label = workflow
         result = query(root, query_text, kinds, area, since, limit, match)
-        count, outcome = result["returned"], "success"
+        if result["freshness"]["status"] == "current":
+            count, outcome = result["returned"], "success"
         return result
     finally:
         try:

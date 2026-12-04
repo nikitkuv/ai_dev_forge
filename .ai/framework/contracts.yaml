@@ -438,6 +438,7 @@ gates:
     permits: [declared_unsatisfied_dependencies, declared_blockers, another_active_work_epic]
   epic_start:
     transition: "PLANNED -> ACTIVE"
+    git_branch: "In a Git checkout, offer one branch for all Epic Tasks. Record the selected branch in the plan at activation. Declining preserves the existing workflow."
     requires: [readiness_READY, approved_planned_workspace, dependencies_satisfied, no_unresolved_blockers, no_other_nonterminal_active_work_epic, explicit_user_authorization]
     atomic_effects: [move_execution_planned_to_active, update_backlog_status]
   epic_validation:

@@ -64,6 +64,10 @@ Multiple planned workspaces may coexist. Their queue order remains the user-defi
 
 Epic Start may occur immediately or later. Before requesting it, require satisfied dependencies, empty `Blocked by`, no other nonterminal active-work Epic, and an unchanged approved planned workspace.
 
+In a Git checkout, offer one local branch for all Tasks in this Epic as part of the Epic Start question. Inspect the current branch, base revision, worktree status and existing branches. Use the project's naming and integration conventions, or suggest `epic/EPIC-NNN-<short-name>`. Show the proposed base and branch. The user can choose a new branch, reuse an existing branch, or decline and continue their current workflow. If Git is unavailable, explain this and keep the ordinary Epic Start available.
+
+When approved, create and switch from the agreed base with `git switch -c <branch> <base>`, or use the agreed existing checkout. Preserve staged, unstaged and untracked work. If switching would mix unrelated work, or an existing branch or worktree conflicts, resolve the checkout with the user. On the chosen branch recheck the approved workspace and run the preview and apply below with the same `--branch <branch>`. This records `git_branch` in the Epic plan. Omit the option when the user declines. If activation fails after a switch, report the actual branch and retry from there after resolving the cause.
+
 After explicit Epic Start authorization, execute the whole transition through `python .ai/tools/forge.py epic-start <EPIC-ID>` (preview, then apply the reviewed token). The helper:
 
 1. moves `execution/planned/EPIC-NNN-<short-name>/` to `execution/active/`;

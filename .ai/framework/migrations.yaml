@@ -87,3 +87,7 @@ versions:
   "4.15.1":
     notes:
       - Project diagnostics check current run evidence for ordinary schema-2 campaign closure and flag duplicate mutation selections. Lifecycle transitions and canonical record writes run independently of mutation history.
+  "4.16.0":
+    notes:
+      - Epic Start offers an optional Git branch shared by the Epic's Tasks. Existing plans continue under the previous Git policy until a branch is explicitly selected.
+      - History queries hash canonical source files before answering and report incomplete coverage when inputs cannot be checked. The local search cache rebuilds on first use.

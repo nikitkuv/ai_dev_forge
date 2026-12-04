@@ -11,6 +11,8 @@ Use Python fingerprints and `checks` with `stage: epic` to execute the approved 
 
 ## Enter Epic Validation
 
+When the Epic plan records `git_branch`, validate and complete the Epic on that branch.
+
 1. Verify every planned TASK is `DONE`; every accepted implementation has current track-specific evidence (fast orchestrator assurance or standard structured review plus selected Task testing); requirement coverage is complete; any work-source coverage matrix has no unexplained gaps or contradictory reverse mappings; the approved Epic Verification Plan contains evidenced commands or explicit blockers; and the approved Epic Fuzzing Plan contains a valid applicability assessment and required evidence.
 2. Establish one reproducible aggregate commit, tree, or scoped-diff fingerprint covering the Epic implementation and accepted Task evidence.
 3. Transition the Epic from `ACTIVE` to `VALIDATING` in `BACKLOG.md`.
@@ -68,3 +70,5 @@ After explicit Epic Acceptance:
 Preserve external source identities and canonical mappings throughout completion. Do not move, edit, comment on, or close an external item; bidirectional write-back requires a separate capability and explicit authorization.
 
 Do not activate the next Epic automatically. Report queued `execution/planned/` candidates in Backlog order, identify the first eligible one and its blockers, and wait for its separate Epic Start gate. An unprepared `PLANNED + READY` Epic requires Plan Approval before Epic Start.
+
+For an Epic branch, summarize the diff against the intended integration branch, outstanding local changes, and validation results. Offer to prepare or update a pull/merge request according to the project's workflow. Push, publish, merge and branch cleanup each require applicable user authorization; follow repository review and CI requirements.

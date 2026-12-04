@@ -32,11 +32,15 @@ A query SHALL accept a free-text match plus optional mechanical filters (record 
 
 ### Requirement: Freshness is reconciled mechanically before answering
 
-Before answering, the helper SHALL reconcile the index against the current canonical files using recorded file modification and content-hash signals, applying incremental updates, and falling back to a full deterministic rebuild when the index is missing, stale beyond incremental repair, or structurally invalid. Reconciliation and rebuild SHALL require no model call and no network access. A query SHALL NOT answer from content known to be stale.
+Before answering, the helper SHALL reconcile the index against the current canonical files by hashing each discovered source's bytes regardless of its modification time, applying incremental updates, and falling back to a full deterministic rebuild when the index is missing, stale beyond incremental repair, or structurally invalid. Reconciliation and rebuild SHALL require no model call and no network access. A query SHALL NOT answer from content known to be stale.
 
 #### Scenario: Edited record picked up before answering
-- **WHEN** an ADR file changed since the last reconciliation and a query matches its new text
+- **WHEN** an ADR file changed since the last reconciliation but its modification time was preserved and a query matches its new text
 - **THEN** the answer reflects the updated content and the reported freshness matches the current files
+
+#### Scenario: Incomplete coverage
+- **WHEN** an indexable source cannot be enumerated, read or parsed
+- **THEN** the query reports incomplete coverage with the affected path and returns pointers only from successfully verified sources
 
 #### Scenario: Deterministic full rebuild
 - **WHEN** the index is absent and a query runs
