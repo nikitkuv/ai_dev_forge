@@ -47,7 +47,7 @@ Model mappings must provide:
 ```yaml
 models:
   codex:
-    strong: {model: gpt-6.1-sol, reasoning_effort: high}
+    strong: {model: gpt-6.2-sol, reasoning_effort: high}
     balanced: {model: gpt-6.1-terra, reasoning_effort: high}
     fast: {model: gpt-6-luna, reasoning_effort: medium}
   claude:
