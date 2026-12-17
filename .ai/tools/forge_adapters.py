@@ -36,12 +36,24 @@ def resolve_models(config, tiers):
     """
     platforms = config.get("platforms", {})
     mode = config.get("role_execution", {}).get("mode")
-    models = config.get("models", {})
-    if "agents" in models.get("claude", {}):
+    models = config.get("models")
+    if models is None:
+        models = {}
+    if not isinstance(models, dict):
+        raise ForgeError("Model mappings must be a mapping: models")
+    platform_models = {}
+    for platform in ("codex", "claude", "opencode"):
+        mapping = models.get(platform)
+        if mapping is None:
+            mapping = {}
+        if not isinstance(mapping, dict):
+            raise ForgeError(f"Model mapping must be a mapping: models.{platform}")
+        platform_models[platform] = mapping
+    if "agents" in platform_models["claude"]:
         raise ForgeError("Per-agent model overrides are not supported for claude")
     resolved = {}
     for platform in ("codex", "claude", "opencode"):
-        overrides = models.get(platform, {}).get("agents")
+        overrides = platform_models[platform].get("agents")
         if overrides is None:
             overrides = {}
         if not isinstance(overrides, dict):
@@ -63,7 +75,11 @@ def resolve_models(config, tiers):
             continue
         tier_maps = {}
         for tier in ("strong", "balanced", "fast"):
-            mapping = models.get(platform, {}).get(tier, {})
+            mapping = platform_models[platform].get(tier)
+            if mapping is None:
+                mapping = {}
+            if not isinstance(mapping, dict):
+                raise ForgeError(f"Tier mapping must be a mapping: {platform}.{tier}")
             _check_model(platform, f"{platform}.{tier}", mapping.get("model"))
             effort = None
             if platform in ("codex", "claude"):

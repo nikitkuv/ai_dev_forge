@@ -449,6 +449,32 @@ class AdapterModelResolution(Repository):
         row = next(line for line in matrix.splitlines() if line.startswith(f"| {agent_id} |"))
         return [cell.strip() for cell in row.strip("|").split("|")]
 
+    def test_null_disabled_platform_mapping_still_renders(self):
+        config = self.consumer(opencode=False)
+        config["models"]["opencode"] = None
+        self.write(".ai/project.yaml", core.canonical(config))
+        resolved = self.resolved(config)
+        self.assertNotIn("opencode", resolved)
+        outputs, _ = adapters.render(self.root / ".ai", self.root)
+        self.assertNotIn(".opencode/agents/reviewer.md", outputs)
+        self.assertIn("MODELS.md", outputs)
+        config["platforms"]["opencode"]["enabled"] = True
+        with self.assertRaises(core.ForgeError):
+            self.resolved(config)
+
+    def test_non_dict_model_mappings_fail_cleanly(self):
+        config = self.consumer()
+        config["models"]["codex"] = ["oops"]
+        with self.assertRaises(core.ForgeError):
+            self.resolved(config)
+        config["models"]["codex"] = {"strong": None, "balanced": {"model": "m", "reasoning_effort": "high"},
+                                     "fast": {"model": "m", "reasoning_effort": "medium"}}
+        with self.assertRaises(core.ForgeError):
+            self.resolved(config)
+        config["models"] = None
+        with self.assertRaises(core.ForgeError):
+            self.resolved(config)
+
     def test_matrix_lists_every_subagent_and_platform(self):
         self.consumer()
         outputs, _ = adapters.render(self.root / ".ai", self.root)
