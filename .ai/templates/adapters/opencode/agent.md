@@ -1,7 +1,7 @@
 ---
 description: {{ agent.description | tojson }}
 mode: subagent
-model: {{ models.opencode[agent.model_tier].model | tojson }}
+model: {{ resolved.opencode[agent.id].model | tojson }}
 permission:
   read: allow
   glob: allow

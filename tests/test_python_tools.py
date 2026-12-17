@@ -12,6 +12,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -404,6 +405,38 @@ class AdapterModelResolution(Repository):
         config["role_execution"]["mode"] = "claude_with_codex"
         config["models"]["claude"]["fast"]["effort"] = "medium"
         self.assertEqual(self.resolved(config)["claude"]["tester"]["effort"], "medium")
+
+    def test_rendered_agents_use_overrides(self):
+        config = self.consumer()
+        config["models"]["codex"]["agents"] = {
+            "reviewer": {"model": "gpt-6.2-sol", "reasoning_effort": "xhigh"}}
+        config["models"]["opencode"]["agents"] = {"implementer": {"model": "anthropic/claude-opus-4-6"}}
+        self.write(".ai/project.yaml", core.canonical(config))
+        outputs, _ = adapters.render(self.root / ".ai", self.root)
+        reviewer = tomllib.loads(outputs[".codex/agents/reviewer.toml"].decode())
+        self.assertEqual(reviewer["model"], "gpt-6.2-sol")
+        self.assertEqual(reviewer["model_reasoning_effort"], "xhigh")
+        implementer = tomllib.loads(outputs[".codex/agents/implementer.toml"].decode())
+        self.assertEqual((implementer["model"], implementer["model_reasoning_effort"]),
+                         ("gpt-6.1-terra", "high"))
+        self.assertIn('model: "anthropic/claude-opus-4-6"',
+                      outputs[".opencode/agents/implementer.md"].decode())
+
+    def test_claude_render_preserves_tier_behavior(self):
+        config = self.consumer()
+        outputs, _ = adapters.render(self.root / ".ai", self.root)
+        manifest = core.load_yaml(self.root, ".ai/framework/manifest.yaml")
+        for identity in manifest["subagents"]:
+            content = outputs[f".claude/agents/{identity}.md"].decode()
+            tier = core.load_yaml(self.root, f".ai/framework/agents/{identity}.yaml")["model_tier"]
+            self.assertIn(f'model: "{config["models"]["claude"][tier]["model"]}"', content)
+            self.assertIn('effort: "high"', content)
+        config["role_execution"]["mode"] = "claude_with_codex"
+        config["models"]["claude"]["fast"]["effort"] = "medium"
+        self.write(".ai/project.yaml", core.canonical(config))
+        outputs, _ = adapters.render(self.root / ".ai", self.root)
+        self.assertIn('effort: "medium"', outputs[".claude/agents/tester.md"].decode())
+        self.assertIn('effort: "high"', outputs[".claude/agents/reviewer.md"].decode())
 
 
 class RuntimeTests(Repository):

@@ -121,20 +121,6 @@ def render(bundle_root, root, config=None, overlay=None):
             raise ForgeError(f"Explicit platform enabled flag required: {name}")
         if name != "opencode" and not platforms[name]["enabled"]:
             raise ForgeError("Codex and Claude must remain enabled")
-    for platform in platforms:
-        if not platforms[platform].get("enabled"):
-            continue
-        for tier in ("strong", "balanced", "fast"):
-            mapping = config.get("models", {}).get(platform, {}).get(tier, {})
-            model = mapping.get("model")
-            if not isinstance(model, str) or not model.strip() or any(c in model for c in "<>\n\r"):
-                raise ForgeError(f"Unresolved model: {platform}.{tier}")
-            if platform == "opencode" and not re.fullmatch(r"[^/\s]+/[^\s]+", model):
-                raise ForgeError(f"OpenCode model must be provider-qualified: {tier}")
-            if platform in ("codex", "claude"):
-                effort = mapping.get("reasoning_effort" if platform == "codex" else "effort")
-                if effort not in ("low", "medium", "high", "xhigh", "max"):
-                    raise ForgeError(f"Unresolved effort: {platform}.{tier}")
     for legacy in ("codex-router", "claude-router"):
         if within(root, f".ai/custom/{legacy}.md").exists():
             raise ForgeError("Reconcile legacy overlays into router-shared.md first")
@@ -160,6 +146,7 @@ def render(bundle_root, root, config=None, overlay=None):
     if claude.strip() != "@AGENTS.md":
         raise ForgeError("CLAUDE.md must import AGENTS.md exactly")
     outputs["CLAUDE.md"] = b"@AGENTS.md\n"
+    agents = {}
     for identity in manifest["subagents"]:
         if not re.fullmatch(r"[a-z0-9-]+", identity):
             raise ForgeError("Unsafe agent ID")
@@ -169,12 +156,16 @@ def render(bundle_root, root, config=None, overlay=None):
             raise ForgeError(f"Expected mapping: {relative}")
         if agent["id"] != identity:
             raise ForgeError(f"Agent ID mismatch: {relative}")
+        agents[identity] = agent
+    tiers = {identity: agent["model_tier"] for identity, agent in agents.items()}
+    resolved = resolve_models(config, tiers)
+    for identity, agent in agents.items():
         for platform in ("codex", "claude", "opencode"):
             if not platforms[platform]["enabled"]:
                 continue
             extension = "toml" if platform == "codex" else "md"
             template = bundle_source(f"templates/adapters/{platform}/agent.{extension}")
-            rendered = env.from_string(template).render(agent=agent, **config)
+            rendered = env.from_string(template).render(agent=agent, resolved=resolved, **config)
             if platform == "codex":
                 parsed = tomllib.loads(rendered)
                 if parsed["developer_instructions"] != agent["instructions"]:

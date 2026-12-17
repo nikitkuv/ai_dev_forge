@@ -1,8 +1,8 @@
 ---
 name: {{ agent.id | tojson }}
 description: {{ agent.description | tojson }}
-model: {{ models.claude[agent.model_tier].model | tojson }}
-effort: {{ ('high' if role_execution.mode == 'native_subagents' else models.claude[agent.model_tier].effort) | tojson }}
+model: {{ resolved.claude[agent.id].model | tojson }}
+effort: {{ resolved.claude[agent.id].effort | tojson }}
 tools: {{ agent.claude_tools | join(", ") | tojson }}
 ---
 

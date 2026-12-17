@@ -49,7 +49,7 @@ test("OpenCode template renders every neutral agent through deterministic bounda
   assert.deepEqual(files.map((name) => name.replace(/\.yaml$/, "")).sort(), [...ids].sort());
   assert.ok(template.startsWith("---\n"));
   assert.match(template, /mode: subagent/);
-  assert.match(template, /models\.opencode\[agent\.model_tier\]\.model/);
+  assert.match(template, /resolved\.opencode\[agent\.id\]\.model/);
   assert.match(template, /agent\.write_policy\.mode == 'assigned_scope'/);
   assert.match(template, /'Bash' in agent\.claude_tools/);
   assert.match(template, /'WebFetch' in agent\.claude_tools/);

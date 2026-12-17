@@ -29,12 +29,14 @@ test("project template requires an explicit valid role mode", async () => {
 });
 
 test("Claude native subagents use high effort without changing other route defaults", async () => {
-  const [agent, project, generation] = await Promise.all([
+  const [agent, project, generation, resolver] = await Promise.all([
     read(".ai/templates/adapters/claude/agent.md"),
     read(".ai/templates/project.yaml"),
-    read(".ai/04-create-platform-adapters.md")
+    read(".ai/04-create-platform-adapters.md"),
+    read(".ai/tools/forge_adapters.py")
   ]);
-  assert.match(agent, /'high' if role_execution\.mode == 'native_subagents' else/);
+  assert.match(agent, /effort: \{\{ resolved\.claude\[agent\.id\]\.effort \| tojson \}\}/);
+  assert.match(resolver, /platform == "claude" and mode == "native_subagents"/);
   assert.match(project, /claude:\n    strong: \{model: opus, effort: high\}/);
   assert.match(generation, /`effort: high` for every generated Claude agent when `role_execution\.mode` is `native_subagents`/);
   assert.match(generation, /native-only override does not change the managed `codex_with_claude` route/);
