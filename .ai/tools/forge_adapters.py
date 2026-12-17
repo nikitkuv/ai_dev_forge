@@ -87,6 +87,30 @@ def resolve_models(config, tiers):
     return resolved
 
 
+def render_matrix(resolved, platforms, tiers):
+    """Deterministic MODELS.md: one row per subagent, one column per platform."""
+    lines = [
+        "# Subagent model matrix",
+        "",
+        "Generated from `.ai/project.yaml` by adapter sync — do not edit.",
+        "`*` marks a per-agent override; unmarked values come from the agent's tier default.",
+        "",
+        "| Agent | Tier | Codex | Claude | OpenCode |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for agent_id, tier in tiers.items():
+        cells = [agent_id, tier]
+        for platform in ("codex", "claude", "opencode"):
+            if not platforms.get(platform, {}).get("enabled"):
+                cells.append("disabled")
+                continue
+            entry = resolved[platform][agent_id]
+            value = entry["model"] if platform == "opencode" else f"{entry['model']} / {entry['effort']}"
+            cells.append(value + ("*" if entry["override"] else ""))
+        lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines) + "\n"
+
+
 def render(bundle_root, root, config=None, overlay=None):
     """Render adapter outputs from one bundle directory against project state.
 
@@ -175,6 +199,7 @@ def render(bundle_root, root, config=None, overlay=None):
                 if not rendered.startswith("---\n") or agent["instructions"] not in rendered:
                     raise ForgeError("Invalid role frontmatter/instruction parity")
             outputs[f".{platform}/agents/{identity}.{extension}"] = rendered.encode()
+    outputs["MODELS.md"] = render_matrix(resolved, platforms, tiers).encode()
     for identity in manifest["skills"]:
         if not re.fullmatch(r"[a-z0-9-]+", identity):
             raise ForgeError("Unsafe skill ID")

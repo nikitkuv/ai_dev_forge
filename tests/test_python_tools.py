@@ -438,6 +438,76 @@ class AdapterModelResolution(Repository):
         self.assertIn('effort: "medium"', outputs[".claude/agents/tester.md"].decode())
         self.assertIn('effort: "high"', outputs[".claude/agents/reviewer.md"].decode())
 
+    def matrix_row(self, matrix, agent_id):
+        row = next(line for line in matrix.splitlines() if line.startswith(f"| {agent_id} |"))
+        return [cell.strip() for cell in row.strip("|").split("|")]
+
+    def test_matrix_lists_every_subagent_and_platform(self):
+        self.consumer()
+        outputs, _ = adapters.render(self.root / ".ai", self.root)
+        matrix = outputs["MODELS.md"].decode()
+        manifest = core.load_yaml(self.root, ".ai/framework/manifest.yaml")
+        rows = [line for line in matrix.splitlines()
+                if line.startswith("| ") and not line.startswith(("| Agent", "| ---"))]
+        self.assertEqual(len(rows), len(manifest["subagents"]))
+        cells = self.matrix_row(matrix, "reviewer")
+        self.assertEqual(cells[1], "strong")
+        self.assertIn("gpt-6.2-sol / high", cells[2])
+        self.assertIn("opus / high", cells[3])
+        self.assertIn("example/strong", cells[4])
+
+    def test_matrix_marks_overrides_and_disabled_platforms(self):
+        config = self.consumer()
+        config["models"]["codex"]["agents"] = {"tester": {"reasoning_effort": "xhigh"}}
+        config["models"]["opencode"]["agents"] = {"implementer": {"model": "anthropic/claude-opus-4-6"}}
+        self.write(".ai/project.yaml", core.canonical(config))
+        outputs, _ = adapters.render(self.root / ".ai", self.root)
+        matrix = outputs["MODELS.md"].decode()
+        tester = self.matrix_row(matrix, "tester")
+        self.assertTrue(tester[2].endswith("*"))
+        self.assertFalse(tester[3].endswith("*"))
+        self.assertFalse(tester[4].endswith("*"))
+        implementer = self.matrix_row(matrix, "implementer")
+        self.assertTrue(implementer[4].endswith("*"))
+        self.assertFalse(implementer[2].endswith("*"))
+        config["platforms"]["opencode"]["enabled"] = False
+        self.write(".ai/project.yaml", core.canonical(config))
+        outputs, _ = adapters.render(self.root / ".ai", self.root)
+        matrix = outputs["MODELS.md"].decode()
+        for identity in core.load_yaml(self.root, ".ai/framework/manifest.yaml")["subagents"]:
+            self.assertEqual(self.matrix_row(matrix, identity)[4], "disabled")
+
+    def test_matrix_claude_effort_follows_native_mode(self):
+        config = self.consumer()
+        config["models"]["claude"]["fast"]["effort"] = "medium"
+        self.write(".ai/project.yaml", core.canonical(config))
+        outputs, _ = adapters.render(self.root / ".ai", self.root)
+        self.assertEqual(self.matrix_row(outputs["MODELS.md"].decode(), "tester")[3], "haiku / high")
+        config["role_execution"]["mode"] = "claude_with_codex"
+        self.write(".ai/project.yaml", core.canonical(config))
+        outputs, _ = adapters.render(self.root / ".ai", self.root)
+        self.assertEqual(self.matrix_row(outputs["MODELS.md"].decode(), "tester")[3], "haiku / medium")
+
+    def test_matrix_collision_requires_approval(self):
+        self.consumer()
+        preview = adapters.preview(self.root)[0]
+        adapters.apply(self.root, preview["preview_token"])
+        self.write("MODELS.md", "manual edit\n")
+        preview = adapters.preview(self.root)[0]
+        self.assertIn("MODELS.md", preview["collisions"])
+        with self.assertRaises(core.ForgeError):
+            adapters.apply(self.root, preview["preview_token"])
+        adapters.apply(self.root, preview["preview_token"], ["MODELS.md"])
+        self.assertNotIn("manual edit", core.text(self.root, "MODELS.md"))
+
+    def test_lock_and_preview_cover_matrix(self):
+        self.consumer()
+        preview = adapters.preview(self.root)[0]
+        adapters.apply(self.root, preview["preview_token"])
+        lock = core.load_yaml(self.root, ".ai/framework.lock")
+        self.assertIn("MODELS.md", lock["python_adapter_state"]["outputs"])
+        self.assertEqual(adapters.preview(self.root)[0]["changes"], [])
+
 
 class RuntimeTests(Repository):
     def test_windows_npm_wrapper_uses_entrypoint_and_preserves_prompt(self):
