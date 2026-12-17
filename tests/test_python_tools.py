@@ -305,6 +305,107 @@ class AdapterTests(Repository):
         self.assertIn(".ai/custom/router-shared.md", labels)
 
 
+class AdapterModelResolution(Repository):
+    def resolved(self, config):
+        manifest = core.load_yaml(self.root, ".ai/framework/manifest.yaml")
+        tiers = {identity: core.load_yaml(self.root, f".ai/framework/agents/{identity}.yaml")["model_tier"]
+                 for identity in manifest["subagents"]}
+        return adapters.resolve_models(config, tiers)
+
+    def test_partial_override_inherits_tier_fields(self):
+        config = self.consumer()
+        config["models"]["codex"]["agents"] = {"tester": {"model": "gpt-6-luna"}}
+        self.assertEqual(self.resolved(config)["codex"]["tester"],
+                         {"model": "gpt-6-luna", "effort": "medium", "override": True})
+        config["models"]["codex"]["agents"] = {"tester": {"reasoning_effort": "xhigh"}}
+        self.assertEqual(self.resolved(config)["codex"]["tester"],
+                         {"model": "gpt-6-luna", "effort": "xhigh", "override": True})
+
+    def test_full_override_and_untouched_agents(self):
+        config = self.consumer()
+        config["models"]["codex"]["agents"] = {
+            "reviewer": {"model": "gpt-6.2-sol", "reasoning_effort": "xhigh"}}
+        resolved = self.resolved(config)["codex"]
+        self.assertEqual(resolved["reviewer"],
+                         {"model": "gpt-6.2-sol", "effort": "xhigh", "override": True})
+        self.assertEqual(resolved["implementer"],
+                         {"model": "gpt-6.1-terra", "effort": "high", "override": False})
+
+    def test_absent_agents_key_preserves_tier_mapping(self):
+        config = self.consumer()
+        resolved = self.resolved(config)
+        for platform in ("codex", "claude", "opencode"):
+            for agent_id, entry in resolved[platform].items():
+                self.assertFalse(entry["override"])
+                tier = core.load_yaml(self.root, f".ai/framework/agents/{agent_id}.yaml")["model_tier"]
+                mapping = config["models"][platform][tier]
+                self.assertEqual(entry["model"], mapping["model"])
+                if platform == "opencode":
+                    self.assertIsNone(entry["effort"])
+                elif platform == "claude":
+                    self.assertEqual(entry["effort"], "high")  # consumer mode is native_subagents
+                else:
+                    self.assertEqual(entry["effort"], mapping["reasoning_effort"])
+
+    def test_unknown_override_id_fails(self):
+        config = self.consumer()
+        config["models"]["codex"]["agents"] = {"no-such-agent": {"model": "gpt-6-luna"}}
+        with self.assertRaisesRegex(core.ForgeError, "codex.*no-such-agent"):
+            self.resolved(config)
+
+    def test_empty_or_unknown_field_override_fails(self):
+        config = self.consumer()
+        for override in ({}, {"effort": "high"}):
+            config["models"]["codex"]["agents"] = {"tester": override}
+            with self.assertRaises(core.ForgeError):
+                self.resolved(config)
+        del config["models"]["codex"]["agents"]
+        config["models"]["opencode"]["agents"] = {"implementer": {"reasoning_effort": "high"}}
+        with self.assertRaises(core.ForgeError):
+            self.resolved(config)
+
+    def test_claude_agents_key_fails(self):
+        config = self.consumer()
+        config["models"]["claude"]["agents"] = {}
+        with self.assertRaises(core.ForgeError):
+            self.resolved(config)
+
+    def test_codex_override_effort_enum(self):
+        config = self.consumer()
+        config["models"]["codex"]["agents"] = {"tester": {"reasoning_effort": "minimal"}}
+        with self.assertRaises(core.ForgeError):
+            self.resolved(config)
+        for effort in ("low", "medium", "high", "xhigh", "max"):
+            config["models"]["codex"]["agents"] = {"tester": {"reasoning_effort": effort}}
+            self.assertEqual(self.resolved(config)["codex"]["tester"]["effort"], effort)
+
+    def test_opencode_override_requires_provider_form(self):
+        config = self.consumer()
+        config["models"]["opencode"]["agents"] = {"implementer": {"model": "opus"}}
+        with self.assertRaises(core.ForgeError):
+            self.resolved(config)
+        config["models"]["opencode"]["agents"] = {"implementer": {"model": "anthropic/claude-opus-4-6"}}
+        entry = self.resolved(config)["opencode"]["implementer"]
+        self.assertEqual(entry, {"model": "anthropic/claude-opus-4-6", "effort": None, "override": True})
+
+    def test_disabled_opencode_override_shape_validated_without_tier_resolution(self):
+        config = self.consumer(opencode=False)
+        config["models"]["opencode"]["agents"] = {"implementer": {"model": "anthropic/claude-opus-4-6"}}
+        resolved = self.resolved(config)
+        self.assertNotIn("opencode", resolved)
+        config["models"]["opencode"]["agents"] = {"no-such-agent": {"model": "anthropic/claude-opus-4-6"}}
+        with self.assertRaises(core.ForgeError):
+            self.resolved(config)
+
+    def test_claude_native_mode_forces_high_effort(self):
+        config = self.consumer()
+        for entry in self.resolved(config)["claude"].values():
+            self.assertEqual(entry["effort"], "high")
+        config["role_execution"]["mode"] = "claude_with_codex"
+        config["models"]["claude"]["fast"]["effort"] = "medium"
+        self.assertEqual(self.resolved(config)["claude"]["tester"]["effort"], "medium")
+
+
 class RuntimeTests(Repository):
     def test_windows_npm_wrapper_uses_entrypoint_and_preserves_prompt(self):
         if not shutil.which("node"):

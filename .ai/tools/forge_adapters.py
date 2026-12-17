@@ -15,6 +15,77 @@ from forge_core import (ForgeError, RULES_DECLARATION, Transaction, atomic_repla
 
 _replace = atomic_replace
 
+_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
+
+def _check_model(platform, label, model):
+    if not isinstance(model, str) or not model.strip() or any(c in model for c in "<>\n\r"):
+        raise ForgeError(f"Unresolved model: {label}")
+    if platform == "opencode" and not re.fullmatch(r"[^/\s]+/[^\s]+", model):
+        raise ForgeError(f"OpenCode model must be provider-qualified: {label}")
+
+
+def resolve_models(config, tiers):
+    """Effective models per enabled platform: {platform: {agent_id: {model, effort, override}}}.
+
+    tiers maps every manifest subagent ID to its neutral model_tier. Optional
+    project-owned models.<platform>.agents.<id> overrides merge over the tier
+    mapping per field (Codex: model/reasoning_effort; OpenCode: model only).
+    Claude overrides are rejected; native_subagents forces high Claude effort.
+    Disabled platforms are shape-validated but absent from the result.
+    """
+    platforms = config.get("platforms", {})
+    mode = config.get("role_execution", {}).get("mode")
+    models = config.get("models", {})
+    if "agents" in models.get("claude", {}):
+        raise ForgeError("Per-agent model overrides are not supported for claude")
+    resolved = {}
+    for platform in ("codex", "claude", "opencode"):
+        overrides = models.get(platform, {}).get("agents")
+        if overrides is None:
+            overrides = {}
+        if not isinstance(overrides, dict):
+            raise ForgeError(f"Override mapping must be a mapping: {platform}.agents")
+        for agent_id, override in overrides.items():
+            if agent_id not in tiers:
+                raise ForgeError(f"Unknown subagent override: {platform}.{agent_id}")
+            if not isinstance(override, dict) or not override:
+                raise ForgeError(f"Override must be a non-empty mapping: {platform}.{agent_id}")
+            allowed = {"model", "reasoning_effort"} if platform == "codex" else {"model"}
+            for field in override:
+                if field not in allowed:
+                    raise ForgeError(f"Unsupported override field: {platform}.{agent_id}.{field}")
+            if "model" in override:
+                _check_model(platform, f"{platform}.agents.{agent_id}", override["model"])
+            if "reasoning_effort" in override and override["reasoning_effort"] not in _EFFORTS:
+                raise ForgeError(f"Unresolved effort: {platform}.agents.{agent_id}")
+        if not platforms.get(platform, {}).get("enabled"):
+            continue
+        tier_maps = {}
+        for tier in ("strong", "balanced", "fast"):
+            mapping = models.get(platform, {}).get(tier, {})
+            _check_model(platform, f"{platform}.{tier}", mapping.get("model"))
+            effort = None
+            if platform in ("codex", "claude"):
+                effort = mapping.get("reasoning_effort" if platform == "codex" else "effort")
+                if effort not in _EFFORTS:
+                    raise ForgeError(f"Unresolved effort: {platform}.{tier}")
+            tier_maps[tier] = {"model": mapping["model"], "effort": effort}
+        entries = {}
+        for agent_id, tier in tiers.items():
+            entry = dict(tier_maps[tier])
+            override = overrides.get(agent_id)
+            if override:
+                entry["model"] = override.get("model", entry["model"])
+                if platform == "codex" and "reasoning_effort" in override:
+                    entry["effort"] = override["reasoning_effort"]
+            if platform == "claude" and mode == "native_subagents":
+                entry["effort"] = "high"
+            entry["override"] = bool(override)
+            entries[agent_id] = entry
+        resolved[platform] = entries
+    return resolved
+
 
 def render(bundle_root, root, config=None, overlay=None):
     """Render adapter outputs from one bundle directory against project state.
