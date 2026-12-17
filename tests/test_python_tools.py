@@ -59,6 +59,13 @@ class CoreTests(Repository):
         router = (ROOT / ".ai/templates/adapters/codex/AGENTS.md").read_bytes()
         self.assertLessEqual(len(router), 9500)
 
+    def test_project_template_documents_optional_agents(self):
+        template = core.yaml_value(core.text(ROOT, ".ai/templates/project.yaml"))
+        for platform in ("codex", "claude", "opencode"):
+            self.assertNotIn("agents", template["models"][platform])
+        raw = (ROOT / ".ai/templates/project.yaml").read_text(encoding="utf-8")
+        self.assertIn("# agents:", raw)
+
     def test_duplicate_yaml_and_unsafe_tags_fail(self):
         for source in ("id: one\nid: two", "a: !!python/object/apply:os.system ['exit']"):
             with self.assertRaises(core.ForgeError):

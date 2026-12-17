@@ -50,7 +50,7 @@ Explicitly invoke the matching bundled skill using platform-native syntax. When 
 - Confirm the mutation plan with the user before baseline.
 - Maintenance: `forge-migrate-framework`, `forge-check-framework`, `forge-sync-adapters`, `forge-consolidate-knowledge`.
 
-Resolve model tiers from `.ai/project.yaml` and boundaries from the selected neutral role contract. Never silently change mappings. Planner/reviewer provide independent semantic judgment; implementer writes code; tester checks integrity/coverage; epic-validator checks aggregate assurance. Research/fuzzing/security specialists run only when applicable. `mutation-runner` runs metrics; `mutation-analyzer` requires separate authorization and current candidates. Independent read-only research may run in parallel.
+Resolve model tiers and optional per-agent overrides from `.ai/project.yaml`; `MODELS.md` shows the effective matrix. Boundaries come from the selected neutral role contract. Never silently change mappings. Planner/reviewer provide independent semantic judgment; implementer writes code; tester checks integrity/coverage; epic-validator checks aggregate assurance. Research/fuzzing/security specialists run only when applicable. `mutation-runner` runs metrics; `mutation-analyzer` requires separate authorization and current candidates. Independent read-only research may run in parallel.
 
 `forge-investigate` invokes no generated subagent. Canonical `INV-NNNN` outcomes: `no_action`, `promoted`, `fixed_directly`, `unresolved`. Direct fixes require explicit authorization, proportionate checks and a path-level ledger; they imply neither acceptance nor commit permission.
 

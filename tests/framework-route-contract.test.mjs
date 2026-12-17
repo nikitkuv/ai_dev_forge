@@ -106,3 +106,13 @@ test("task review findings are limited to the production surface", async () => {
   assert.match(taskTemplate, /production_review_paths: \[\]/);
   assert.match(taskTemplate, /supporting_evidence_paths: \[\]/);
 });
+
+test("model override invariants and the matrix pointer are declared", async () => {
+  const [contracts, router] = await Promise.all([
+    read(".ai/framework/contracts.yaml"),
+    read(".ai/templates/adapters/codex/AGENTS.md")
+  ]);
+  assert.match(contracts, /per_agent_model_overrides_are_optional_and_inherit_tier_fields/);
+  assert.match(contracts, /models_matrix_matches_rendered_adapters/);
+  assert.match(router, /MODELS\.md/);
+});

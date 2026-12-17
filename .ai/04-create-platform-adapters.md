@@ -62,6 +62,8 @@ models:
 
 The Codex and Claude values are framework defaults, not unresolved placeholders. OpenCode values are required explicit selections and each must be a non-empty `provider/model-id`; the angle-bracket values above describe the required form and are not renderable defaults. Accept provider aliases or full model IDs as explicit Codex or Claude overrides. Never invent an OpenCode provider/model, install or authenticate a provider, leave an enabled mapping unresolved, or silently upgrade or downgrade a tier. Warn if the main orchestrator session is not suitable for tier `strong`, but do not change that session.
 
+Optional per-agent overrides live under `models.codex.agents.<id>` (`model` and/or `reasoning_effort`) and `models.opencode.agents.<id>` (`model` only, provider-qualified). Each omitted field inherits from the agent's tier mapping; absent `agents` keys preserve tier-only behavior. Override keys must be manifest-declared subagent IDs; empty mappings, unsupported fields, unknown IDs, and malformed models or efforts block rendering with the exact platform and key. `models.claude.agents` is rejected: Claude keeps tier-only mapping. Overrides for a disabled platform are shape-validated without requiring that platform's tier defaults. Overrides never change neutral tiers, delivery tracks, or role-execution routes.
+
 ## Detect Collisions
 
 Before rendering:
@@ -106,8 +108,8 @@ It must also expose the two TASK delivery tracks without changing model mappings
 For each neutral agent, render `.ai/templates/adapters/codex/agent.toml` with:
 
 - its `id`, English description, permissions, and English instructions;
-- the concrete Codex model for its tier;
-- the configured `model_reasoning_effort`;
+- the resolved Codex model (per-agent override or tier default);
+- the resolved `model_reasoning_effort` (override or tier);
 - the neutral `codex_sandbox_mode`.
 
 Copy all seventeen portable `SKILL.md` files verbatim into `.agents/skills/`.
@@ -168,7 +170,7 @@ When `platforms.opencode.enabled` is `true`, generate:
 
 OpenCode uses the already rendered root `AGENTS.md` and discovers the portable skills from `.agents/skills/`. Do not create an OpenCode-only router, copy skills into `.opencode/skills/`, or generate `opencode.json`.
 
-For each neutral agent, render `.ai/templates/adapters/opencode/agent.md` with native YAML frontmatter, `mode: subagent`, the concrete provider-qualified OpenCode model for its tier, and the unchanged English role contract. Derive permissions deterministically from neutral policy: allow local read/search/list for every role; allow `edit` only for the implementer; allow `bash` only when the neutral role exposes command execution; allow `webfetch` and `websearch` only for the documentation researcher; deny `external_directory`, `task`, `skill`, and `todowrite` for every generated subagent. Write every file as UTF-8 without BOM with `---` beginning at byte zero.
+For each neutral agent, render `.ai/templates/adapters/opencode/agent.md` with native YAML frontmatter, `mode: subagent`, the resolved provider-qualified OpenCode model (per-agent override or tier default), and the unchanged English role contract. Derive permissions deterministically from neutral policy: allow local read/search/list for every role; allow `edit` only for the implementer; allow `bash` only when the neutral role exposes command execution; allow `webfetch` and `websearch` only for the documentation researcher; deny `external_directory`, `task`, `skill`, and `todowrite` for every generated subagent. Write every file as UTF-8 without BOM with `---` beginning at byte zero.
 
 Preserve `opencode.json`, `.opencode/commands/`, `.opencode/plugins/`, `.opencode/skills/`, and every unlisted `.opencode/agents/` entry as project-owned content. Do not install, configure, authenticate, preflight, or invoke OpenCode or any model provider while generating adapters.
 
@@ -185,6 +187,7 @@ Verify the staged outputs:
 - IDs, descriptions, tiers, role instructions, write/network/spawn boundaries, effective permissions, and skill bodies have cross-platform parity;
 - fast/standard delivery-track routing is identical on all enabled platforms, fast assurance remains orchestrator-owned, standard retains reviewer/tester, and no delivery track silently changes an agent model tier;
 - every rendered agent contains its concrete model; Codex and Claude also contain their configured effort, and when `role_execution.mode` is `native_subagents`, every Claude agent has `effort: high` while Codex and OpenCode mappings retain their configured values;
+- `MODELS.md` lists every declared subagent for every platform, matches the resolved models and efforts rendered into the agent files, marks per-agent overrides with `*`, and shows disabled platforms as `disabled`; a manually edited `MODELS.md` is a collision requiring explicit approval;
 - every generated `.claude/agents/*.md` and `.opencode/agents/*.md` file is UTF-8 without BOM and begins at byte zero with `---`;
 - only OpenCode implementer permits edits; command and research permissions match neutral capabilities; every OpenCode subagent denies external-directory access and nested task invocation;
 - generated files contain English control text;
