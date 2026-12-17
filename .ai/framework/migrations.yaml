@@ -91,3 +91,7 @@ versions:
     notes:
       - Epic Start offers an optional Git branch shared by the Epic's Tasks. Existing plans continue under the previous Git policy until a branch is explicitly selected.
       - History queries hash canonical source files before answering and report incomplete coverage when inputs cannot be checked. The local search cache rebuilds on first use.
+  "4.17.0":
+    notes:
+      - Optional per-agent model overrides for Codex and OpenCode resolve before tier defaults; absent agents keys preserve existing mappings and behavior.
+      - Adapter sync and migration now generate MODELS.md, the effective subagent model matrix; it is derived output with the usual collision protection.

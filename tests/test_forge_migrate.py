@@ -332,6 +332,34 @@ class ApplyTests(Repository):
         self.assertFalse((self.root / ".ai/local/migrate-transaction").exists())
         self.assertTrue((self.root / ".agents/skills/forge-migrate-framework/SKILL.md").exists())
 
+    def test_migration_4_17_adds_matrix_without_decisions(self):
+        shipped = str(core.load_yaml(ROOT, ".ai/framework/manifest.yaml")["framework"]["version"])
+        self.assertEqual(shipped, "4.17.0")
+        entries = core.load_yaml(ROOT, ".ai/framework/migrations.yaml")["versions"]
+        self.assertIn("4.17.0", entries)
+        self.consumer()
+        # Roll the consumer back to the previous release; the staged bundle is the new one.
+        manifest = core.load_yaml(self.root, ".ai/framework/manifest.yaml")
+        manifest["framework"]["version"] = "4.16.0"
+        self.write(".ai/framework/manifest.yaml", core.canonical(manifest))
+        self.write(".ai/project.yaml", migration.update_yaml_text(
+            core.text(self.root, ".ai/project.yaml"), "version", "4.16.0"))
+        adapters.apply(self.root, adapters.preview(self.root)[0]["preview_token"])
+        before = tree_state(self.root)
+        self.stage(version=shipped, modify=False)
+        result, _ = migration.preview_migrate(self.root)
+        self.assertTrue(result["passed"])
+        self.assertEqual(self.finding_ids(result), [])
+        migration.apply_migrate(self.root, result["preview_token"])
+        after = tree_state(self.root)
+        for path, digest in before.items():
+            if "/agents/" in path:
+                self.assertEqual(after[path], digest, path)
+        self.assertTrue((self.root / "MODELS.md").exists())
+        config = core.load_yaml(self.root, ".ai/project.yaml")
+        for platform in ("codex", "claude", "opencode"):
+            self.assertNotIn("agents", config["models"][platform])
+
     def test_stale_token_and_unapproved_collision(self):
         self.consumer()
         adapters.apply(self.root, adapters.preview(self.root)[0]["preview_token"])
