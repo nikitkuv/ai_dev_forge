@@ -345,16 +345,19 @@ class ApplyTests(Repository):
         self.write(".ai/project.yaml", migration.update_yaml_text(
             core.text(self.root, ".ai/project.yaml"), "version", "4.16.0"))
         adapters.apply(self.root, adapters.preview(self.root)[0]["preview_token"])
+        generated = set(core.load_yaml(self.root, ".ai/framework.lock")["python_adapter_state"]["outputs"])
+        # Remove the matrix so migration must demonstrably re-emit it, not just preserve it.
+        (self.root / "MODELS.md").unlink()
         before = tree_state(self.root)
         self.stage(version=shipped, modify=False)
         result, _ = migration.preview_migrate(self.root)
         self.assertTrue(result["passed"])
         self.assertEqual(self.finding_ids(result), [])
+        self.assertIn("MODELS.md", [change["path"] for change in result["changes"]])
         migration.apply_migrate(self.root, result["preview_token"])
         after = tree_state(self.root)
-        for path, digest in before.items():
-            if "/agents/" in path:
-                self.assertEqual(after[path], digest, path)
+        for path in generated - {"MODELS.md"}:
+            self.assertEqual(after[path], before[path], path)
         self.assertTrue((self.root / "MODELS.md").exists())
         config = core.load_yaml(self.root, ".ai/project.yaml")
         for platform in ("codex", "claude", "opencode"):

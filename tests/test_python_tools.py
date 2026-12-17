@@ -475,6 +475,45 @@ class AdapterModelResolution(Repository):
         with self.assertRaises(core.ForgeError):
             self.resolved(config)
 
+    def test_explicit_null_agents_mapping_fails(self):
+        config = self.consumer()
+        config["models"]["codex"]["agents"] = None
+        with self.assertRaises(core.ForgeError):
+            self.resolved(config)
+        del config["models"]["codex"]["agents"]
+        config["models"]["opencode"]["agents"] = None
+        with self.assertRaises(core.ForgeError):
+            self.resolved(config)
+
+    def test_matrix_escapes_pipe_in_model_ids(self):
+        config = self.consumer()
+        config["models"]["codex"]["agents"] = {"tester": {"model": "foo|bar"}}
+        self.write(".ai/project.yaml", core.canonical(config))
+        outputs, _ = adapters.render(self.root / ".ai", self.root)
+        matrix = outputs["MODELS.md"].decode()
+        row = next(line for line in matrix.splitlines() if line.startswith("| tester |"))
+        self.assertIn("foo\\|bar / medium*", row)
+        self.assertEqual(row.count("|") - row.count("\\|"), 6)  # five cells, six unescaped pipes
+
+    def test_override_change_flows_through_preview_and_lock(self):
+        config = self.consumer()
+        baseline = adapters.preview(self.root)[0]
+        adapters.apply(self.root, baseline["preview_token"])
+        config["models"]["codex"]["agents"] = {
+            "reviewer": {"model": "gpt-6.2-sol", "reasoning_effort": "xhigh"}}
+        self.write(".ai/project.yaml", core.canonical(config))
+        fresh = adapters.preview(self.root)[0]
+        self.assertNotEqual(fresh["preview_token"], baseline["preview_token"])
+        changed = {change["path"] for change in fresh["changes"]}
+        self.assertIn(".codex/agents/reviewer.toml", changed)
+        self.assertIn("MODELS.md", changed)
+        self.assertNotIn(".codex/agents/implementer.toml", changed)
+        adapters.apply(self.root, fresh["preview_token"])
+        lock = core.load_yaml(self.root, ".ai/framework.lock")
+        self.assertEqual(lock["python_adapter_state"]["outputs"]["MODELS.md"],
+                         core.digest((self.root / "MODELS.md").read_bytes()))
+        self.assertEqual(adapters.preview(self.root)[0]["changes"], [])
+
     def test_matrix_lists_every_subagent_and_platform(self):
         self.consumer()
         outputs, _ = adapters.render(self.root / ".ai", self.root)

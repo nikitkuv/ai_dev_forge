@@ -36,7 +36,7 @@ An override SHALL be a non-empty mapping containing only the fields supported
 for its platform. Codex `reasoning_effort` SHALL use the existing effort enum
 (`low`, `medium`, `high`, `xhigh`, `max`); model values SHALL pass the same
 non-empty/charset checks as tier models, and OpenCode models SHALL remain
-provider-qualified. Unknown IDs, empty mappings, unsupported fields and
+provider-qualified. Unknown IDs, null or empty mappings, unsupported fields and
 malformed values SHALL fail rendering with the exact platform and key.
 Overrides for a disabled platform SHALL be shape-validated without requiring
 that platform's tier defaults to be resolved.

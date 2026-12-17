@@ -53,11 +53,12 @@ def resolve_models(config, tiers):
         raise ForgeError("Per-agent model overrides are not supported for claude")
     resolved = {}
     for platform in ("codex", "claude", "opencode"):
-        overrides = platform_models[platform].get("agents")
-        if overrides is None:
+        if "agents" in platform_models[platform]:
+            overrides = platform_models[platform]["agents"]
+            if not isinstance(overrides, dict):
+                raise ForgeError(f"Override mapping must be a mapping: {platform}.agents")
+        else:
             overrides = {}
-        if not isinstance(overrides, dict):
-            raise ForgeError(f"Override mapping must be a mapping: {platform}.agents")
         for agent_id, override in overrides.items():
             if agent_id not in tiers:
                 raise ForgeError(f"Unknown subagent override: {platform}.{agent_id}")
@@ -122,7 +123,7 @@ def render_matrix(resolved, platforms, tiers):
                 continue
             entry = resolved[platform][agent_id]
             value = entry["model"] if platform == "opencode" else f"{entry['model']} / {entry['effort']}"
-            cells.append(value + ("*" if entry["override"] else ""))
+            cells.append((value + ("*" if entry["override"] else "")).replace("|", "\\|"))
         lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
 
