@@ -48,8 +48,11 @@ Model mappings must provide:
 models:
   codex:
     strong: {model: gpt-6.2-sol, reasoning_effort: high}
-    balanced: {model: gpt-6.1-terra, reasoning_effort: high}
+    balanced: {model: gpt-6.2-sol, reasoning_effort: low}
     fast: {model: gpt-6-luna, reasoning_effort: medium}
+    agents:
+      epic-planner: {model: gpt-6.3-astra}
+      security-auditor: {model: gpt-6.3-astra}
   claude:
     strong: {model: opus, effort: high}
     balanced: {model: sonnet, effort: high}

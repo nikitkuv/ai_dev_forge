@@ -21,7 +21,7 @@ test("project template requires an explicit valid role mode", async () => {
   assert.match(project, /schema_version: 2/);
   assert.match(project, /role_execution:\n  mode: null/);
   assert.match(project, /strong: \{model: gpt-6\.2-sol, reasoning_effort: high\}/);
-  assert.match(project, /balanced: \{model: gpt-6\.1-terra, reasoning_effort: high\}/);
+  assert.match(project, /balanced: \{model: gpt-6\.2-sol, reasoning_effort: low\}/);
   assert.match(project, /fast: \{model: gpt-6-luna, reasoning_effort: medium\}/);
   const valid = new Set(["claude_with_codex", "codex_with_claude", "native_subagents"]);
   for (const mode of valid) assert.equal(valid.has(mode), true);

@@ -112,9 +112,8 @@ def render_matrix(resolved, platforms, tiers):
         "Generated from `.ai/project.yaml` by adapter sync — do not edit.",
         "`*` marks a per-agent override; unmarked values come from the agent's tier default.",
         "",
-        "| Agent | Tier | Codex | Claude | OpenCode |",
-        "| --- | --- | --- | --- | --- |",
     ]
+    rows = [["Agent", "Tier", "Codex", "Claude", "OpenCode"]]
     for agent_id, tier in tiers.items():
         cells = [agent_id, tier]
         for platform in ("codex", "claude", "opencode"):
@@ -124,7 +123,11 @@ def render_matrix(resolved, platforms, tiers):
             entry = resolved[platform][agent_id]
             value = entry["model"] if platform == "opencode" else f"{entry['model']} / {entry['effort']}"
             cells.append((value + ("*" if entry["override"] else "")).replace("|", "\\|"))
-        lines.append("| " + " | ".join(cells) + " |")
+        rows.append(cells)
+    widths = [max(3, max(map(len, column))) for column in zip(*rows)]
+    rows.insert(1, ["-" * width for width in widths])
+    for row in rows:
+        lines.append("| " + " | ".join(cell.ljust(width) for cell, width in zip(row, widths)) + " |")
     return "\n".join(lines) + "\n"
 
 
