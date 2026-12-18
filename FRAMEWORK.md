@@ -114,10 +114,10 @@ EPIC-001  TASK-001  BUG-001  ADR-001  INV-0001  INT-0001  MUT-0001
 | Tier | Codex | Claude Code |
 | --- | --- | --- |
 | `strong` | `gpt-6.2-sol`, `high` | `opus`, `high` |
-| `balanced` | `gpt-6.1-terra`, `high` | `sonnet`, `high` |
+| `balanced` | `gpt-6.2-sol`, `low` | `sonnet`, `high` |
 | `fast` | `gpt-6-luna`, `medium` | `haiku`, `high` |
 
-Проект может переопределить defaults. Скрытая замена tier запрещена. В режиме `native_subagents` Claude Code агенты получают override `effort: high`. `.ai/framework.lock` хранит hashes neutral sources и generated outputs.
+В Codex `epic-planner` и `security-auditor` по умолчанию получают `gpt-6.3-astra` и наследуют `high` от `strong`. Проект может переопределить defaults. Скрытая замена tier запрещена. В режиме `native_subagents` Claude Code агенты получают override `effort: high`. `.ai/framework.lock` хранит hashes neutral sources и generated outputs.
 
 ## Оркестратор и субагенты
 

@@ -22,11 +22,12 @@ role_execution:
 models:
   codex:
     strong: {model: gpt-6.2-sol, reasoning_effort: high}
-    balanced: {model: gpt-6.1-terra, reasoning_effort: high}
+    balanced: {model: gpt-6.2-sol, reasoning_effort: low}
     fast: {model: gpt-6-luna, reasoning_effort: medium}
-    # Optional per-agent overrides; omitted fields inherit the agent's tier:
-    # agents:
-    #   reviewer: {model: gpt-6.2-sol, reasoning_effort: xhigh}
+    # Per-agent overrides; omitted fields inherit the agent's tier.
+    agents:
+      epic-planner: {model: gpt-6.3-astra}
+      security-auditor: {model: gpt-6.3-astra}
   claude:
     strong: {model: opus, effort: high}
     balanced: {model: sonnet, effort: high}
