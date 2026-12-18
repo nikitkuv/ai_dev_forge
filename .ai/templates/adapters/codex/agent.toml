@@ -1,6 +1,6 @@
 name = {{ agent.id | tojson }}
 description = {{ agent.description | tojson }}
-model = {{ models.codex[agent.model_tier].model | tojson }}
-model_reasoning_effort = {{ models.codex[agent.model_tier].reasoning_effort | tojson }}
+model = {{ resolved.codex[agent.id].model | tojson }}
+model_reasoning_effort = {{ resolved.codex[agent.id].effort | tojson }}
 sandbox_mode = {{ agent.codex_sandbox_mode | tojson }}
 developer_instructions = {{ agent.instructions | tojson }}

@@ -113,7 +113,7 @@ EPIC-001  TASK-001  BUG-001  ADR-001  INV-0001  INT-0001  MUT-0001
 
 | Tier | Codex | Claude Code |
 | --- | --- | --- |
-| `strong` | `gpt-6.1-sol`, `high` | `opus`, `high` |
+| `strong` | `gpt-6.2-sol`, `high` | `opus`, `high` |
 | `balanced` | `gpt-6.1-terra`, `high` | `sonnet`, `high` |
 | `fast` | `gpt-6-luna`, `medium` | `haiku`, `high` |
 
@@ -247,6 +247,8 @@ Severity описывает последствия, priority задаётся п
 Материальные feature, product-change и external-work запросы фиксируются `intents/INT-NNNN-<short-name>.md`. Intake резервирует ID, заполняет шаблон и подтверждает запись до retention в Backlog. Outcome: `draft`, `accepted`, `promoted`, `rejected`, `deferred` или `superseded`. Epic row ссылается на INT опциональной колонкой `Intent`; материальные открытые вопросы блокируют `OUTLINE → READY`.
 
 ## Ad hoc investigations
+
+Основной агент проводит ad hoc исследование без вызова субагентов.
 
 `forge-investigate` — lifecycle-independent workflow основного оркестратора без generated subagents. Каждое материальное исследование получает `INV-NNNN` в `investigations/`. Outcomes: `no_action`, `promoted`, `fixed_directly`, `unresolved`. Для `fixed_directly` INV содержит path-level ledger добавленных, изменённых и удалённых файлов, verification и fingerprint. Backlog, plan и TASK могут хранить `research_refs`.
 

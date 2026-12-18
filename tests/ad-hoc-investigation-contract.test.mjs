@@ -122,7 +122,7 @@ test("bootstrap, migration and adapter generation preserve history and distribut
 });
 
 test("maintained documentation describes the same simple workflow", async () => {
-  const docs = (await Promise.all(["README.md", "FRAMEWORK.md", "RUNBOOK.md", "MIGRATION.md", "scenarios/05-ad-hoc-investigation.md"].map(read))).join("\n");
+  const docs = (await Promise.all(["README.md", "FRAMEWORK.md", "RUNBOOK.md", "MIGRATION.md"].map(read))).join("\n");
   for (const term of ["forge-investigate", "INV-NNNN", "no_action", "promoted", "fixed_directly", "unresolved", "research_refs"]) assert.match(docs, new RegExp(term));
   assert.match(docs, /без вызова субагентов|не вызывает generated subagents/i);
   assert.match(docs, /added.*modified.*removed|добавленные, изменённые и удалённые/is);

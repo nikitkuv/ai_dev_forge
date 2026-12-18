@@ -643,6 +643,8 @@ invariants:
   - no_more_than_one_code_writing_task_in_progress
   - every_approved_task_has_exactly_one_delivery_track
   - delivery_track_is_independent_from_model_tier_and_risk_level
+  - per_agent_model_overrides_are_optional_and_inherit_tier_fields
+  - models_matrix_matches_rendered_adapters
   - missing_or_uncertain_delivery_track_evidence_defaults_to_standard
   - fast_requires_complete_positive_eligibility_and_no_disqualifier
   - fast_never_invokes_reviewer_or_tester

@@ -112,7 +112,6 @@ test("maintained guidance no longer claims unconditional fuzzer invocation", asy
     "FRAMEWORK.md",
     "README.md",
     "RUNBOOK.md",
-    "scenarios/03-development-pipeline.md",
     ".ai/templates/adapters/codex/AGENTS.md",
     ".ai/templates/adapters/claude/CLAUDE.md"
   ];
@@ -125,5 +124,5 @@ test("maintained guidance no longer claims unconditional fuzzer invocation", asy
   assert.match(combined, /not applicable/i);
   assert.match(combined, /unresolved/i);
   assert.match(combined, /without invoking the fuzzer|без вызова fuzzer|не вызывает fuzzer/i);
-  assert.equal(sources[5].trim(), "@AGENTS.md");
+  assert.equal(sources[4].trim(), "@AGENTS.md");
 });

@@ -49,7 +49,7 @@ test("OpenCode template renders every neutral agent through deterministic bounda
   assert.deepEqual(files.map((name) => name.replace(/\.yaml$/, "")).sort(), [...ids].sort());
   assert.ok(template.startsWith("---\n"));
   assert.match(template, /mode: subagent/);
-  assert.match(template, /models\.opencode\[agent\.model_tier\]\.model/);
+  assert.match(template, /resolved\.opencode\[agent\.id\]\.model/);
   assert.match(template, /agent\.write_policy\.mode == 'assigned_scope'/);
   assert.match(template, /'Bash' in agent\.claude_tools/);
   assert.match(template, /'WebFetch' in agent\.claude_tools/);
@@ -111,4 +111,10 @@ test("OpenCode-led planning and review default to existing native_subagents with
   assert.match(planner, /adds no mode/);
   assert.match(reviewer, /adds no mode/);
   assert.match(router, /There is no fallback/);
+});
+
+test("per-agent overrides and the model matrix are documented for OpenCode", async () => {
+  const generation = await read(".ai/04-create-platform-adapters.md");
+  assert.match(generation, /agents\.<id>|agents:/);
+  assert.match(generation, /MODELS\.md/);
 });

@@ -1,7 +1,7 @@
 schema_version: 2
 framework:
   name: ai-dev-forge
-version: 4.16.0
+version: 4.17.0
 
 platforms:
   codex:
@@ -21,9 +21,12 @@ role_execution:
 
 models:
   codex:
-    strong: {model: gpt-6.1-sol, reasoning_effort: high}
+    strong: {model: gpt-6.2-sol, reasoning_effort: high}
     balanced: {model: gpt-6.1-terra, reasoning_effort: high}
     fast: {model: gpt-6-luna, reasoning_effort: medium}
+    # Optional per-agent overrides; omitted fields inherit the agent's tier:
+    # agents:
+    #   reviewer: {model: gpt-6.2-sol, reasoning_effort: xhigh}
   claude:
     strong: {model: opus, effort: high}
     balanced: {model: sonnet, effort: high}
@@ -35,6 +38,9 @@ models:
     strong: {model: null}
     balanced: {model: null}
     fast: {model: null}
+    # Optional per-agent overrides (model only, provider/model-id form):
+    # agents:
+    #   implementer: {model: provider/model-id}
 
 documentation_language: null
 framework_language: en

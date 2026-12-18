@@ -15,6 +15,118 @@ from forge_core import (ForgeError, RULES_DECLARATION, Transaction, atomic_repla
 
 _replace = atomic_replace
 
+_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
+
+def _check_model(platform, label, model):
+    if not isinstance(model, str) or not model.strip() or any(c in model for c in "<>\n\r"):
+        raise ForgeError(f"Unresolved model: {label}")
+    if platform == "opencode" and not re.fullmatch(r"[^/\s]+/[^\s]+", model):
+        raise ForgeError(f"OpenCode model must be provider-qualified: {label}")
+
+
+def resolve_models(config, tiers):
+    """Effective models per enabled platform: {platform: {agent_id: {model, effort, override}}}.
+
+    tiers maps every manifest subagent ID to its neutral model_tier. Optional
+    project-owned models.<platform>.agents.<id> overrides merge over the tier
+    mapping per field (Codex: model/reasoning_effort; OpenCode: model only).
+    Claude overrides are rejected; native_subagents forces high Claude effort.
+    Disabled platforms are shape-validated but absent from the result.
+    """
+    platforms = config.get("platforms", {})
+    mode = config.get("role_execution", {}).get("mode")
+    models = config.get("models")
+    if models is None:
+        models = {}
+    if not isinstance(models, dict):
+        raise ForgeError("Model mappings must be a mapping: models")
+    platform_models = {}
+    for platform in ("codex", "claude", "opencode"):
+        mapping = models.get(platform)
+        if mapping is None:
+            mapping = {}
+        if not isinstance(mapping, dict):
+            raise ForgeError(f"Model mapping must be a mapping: models.{platform}")
+        platform_models[platform] = mapping
+    if "agents" in platform_models["claude"]:
+        raise ForgeError("Per-agent model overrides are not supported for claude")
+    resolved = {}
+    for platform in ("codex", "claude", "opencode"):
+        if "agents" in platform_models[platform]:
+            overrides = platform_models[platform]["agents"]
+            if not isinstance(overrides, dict):
+                raise ForgeError(f"Override mapping must be a mapping: {platform}.agents")
+        else:
+            overrides = {}
+        for agent_id, override in overrides.items():
+            if agent_id not in tiers:
+                raise ForgeError(f"Unknown subagent override: {platform}.{agent_id}")
+            if not isinstance(override, dict) or not override:
+                raise ForgeError(f"Override must be a non-empty mapping: {platform}.{agent_id}")
+            allowed = {"model", "reasoning_effort"} if platform == "codex" else {"model"}
+            for field in override:
+                if field not in allowed:
+                    raise ForgeError(f"Unsupported override field: {platform}.{agent_id}.{field}")
+            if "model" in override:
+                _check_model(platform, f"{platform}.agents.{agent_id}", override["model"])
+            if "reasoning_effort" in override and override["reasoning_effort"] not in _EFFORTS:
+                raise ForgeError(f"Unresolved effort: {platform}.agents.{agent_id}")
+        if not platforms.get(platform, {}).get("enabled"):
+            continue
+        tier_maps = {}
+        for tier in ("strong", "balanced", "fast"):
+            mapping = platform_models[platform].get(tier)
+            if mapping is None:
+                mapping = {}
+            if not isinstance(mapping, dict):
+                raise ForgeError(f"Tier mapping must be a mapping: {platform}.{tier}")
+            _check_model(platform, f"{platform}.{tier}", mapping.get("model"))
+            effort = None
+            if platform in ("codex", "claude"):
+                effort = mapping.get("reasoning_effort" if platform == "codex" else "effort")
+                if effort not in _EFFORTS:
+                    raise ForgeError(f"Unresolved effort: {platform}.{tier}")
+            tier_maps[tier] = {"model": mapping["model"], "effort": effort}
+        entries = {}
+        for agent_id, tier in tiers.items():
+            entry = dict(tier_maps[tier])
+            override = overrides.get(agent_id)
+            if override:
+                entry["model"] = override.get("model", entry["model"])
+                if platform == "codex" and "reasoning_effort" in override:
+                    entry["effort"] = override["reasoning_effort"]
+            if platform == "claude" and mode == "native_subagents":
+                entry["effort"] = "high"
+            entry["override"] = bool(override)
+            entries[agent_id] = entry
+        resolved[platform] = entries
+    return resolved
+
+
+def render_matrix(resolved, platforms, tiers):
+    """Deterministic MODELS.md: one row per subagent, one column per platform."""
+    lines = [
+        "# Subagent model matrix",
+        "",
+        "Generated from `.ai/project.yaml` by adapter sync — do not edit.",
+        "`*` marks a per-agent override; unmarked values come from the agent's tier default.",
+        "",
+        "| Agent | Tier | Codex | Claude | OpenCode |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for agent_id, tier in tiers.items():
+        cells = [agent_id, tier]
+        for platform in ("codex", "claude", "opencode"):
+            if not platforms.get(platform, {}).get("enabled"):
+                cells.append("disabled")
+                continue
+            entry = resolved[platform][agent_id]
+            value = entry["model"] if platform == "opencode" else f"{entry['model']} / {entry['effort']}"
+            cells.append((value + ("*" if entry["override"] else "")).replace("|", "\\|"))
+        lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines) + "\n"
+
 
 def render(bundle_root, root, config=None, overlay=None):
     """Render adapter outputs from one bundle directory against project state.
@@ -50,20 +162,6 @@ def render(bundle_root, root, config=None, overlay=None):
             raise ForgeError(f"Explicit platform enabled flag required: {name}")
         if name != "opencode" and not platforms[name]["enabled"]:
             raise ForgeError("Codex and Claude must remain enabled")
-    for platform in platforms:
-        if not platforms[platform].get("enabled"):
-            continue
-        for tier in ("strong", "balanced", "fast"):
-            mapping = config.get("models", {}).get(platform, {}).get(tier, {})
-            model = mapping.get("model")
-            if not isinstance(model, str) or not model.strip() or any(c in model for c in "<>\n\r"):
-                raise ForgeError(f"Unresolved model: {platform}.{tier}")
-            if platform == "opencode" and not re.fullmatch(r"[^/\s]+/[^\s]+", model):
-                raise ForgeError(f"OpenCode model must be provider-qualified: {tier}")
-            if platform in ("codex", "claude"):
-                effort = mapping.get("reasoning_effort" if platform == "codex" else "effort")
-                if effort not in ("low", "medium", "high", "xhigh", "max"):
-                    raise ForgeError(f"Unresolved effort: {platform}.{tier}")
     for legacy in ("codex-router", "claude-router"):
         if within(root, f".ai/custom/{legacy}.md").exists():
             raise ForgeError("Reconcile legacy overlays into router-shared.md first")
@@ -89,6 +187,7 @@ def render(bundle_root, root, config=None, overlay=None):
     if claude.strip() != "@AGENTS.md":
         raise ForgeError("CLAUDE.md must import AGENTS.md exactly")
     outputs["CLAUDE.md"] = b"@AGENTS.md\n"
+    agents = {}
     for identity in manifest["subagents"]:
         if not re.fullmatch(r"[a-z0-9-]+", identity):
             raise ForgeError("Unsafe agent ID")
@@ -98,12 +197,16 @@ def render(bundle_root, root, config=None, overlay=None):
             raise ForgeError(f"Expected mapping: {relative}")
         if agent["id"] != identity:
             raise ForgeError(f"Agent ID mismatch: {relative}")
+        agents[identity] = agent
+    tiers = {identity: agent["model_tier"] for identity, agent in agents.items()}
+    resolved = resolve_models(config, tiers)
+    for identity, agent in agents.items():
         for platform in ("codex", "claude", "opencode"):
             if not platforms[platform]["enabled"]:
                 continue
             extension = "toml" if platform == "codex" else "md"
             template = bundle_source(f"templates/adapters/{platform}/agent.{extension}")
-            rendered = env.from_string(template).render(agent=agent, **config)
+            rendered = env.from_string(template).render(agent=agent, resolved=resolved, **config)
             if platform == "codex":
                 parsed = tomllib.loads(rendered)
                 if parsed["developer_instructions"] != agent["instructions"]:
@@ -113,6 +216,7 @@ def render(bundle_root, root, config=None, overlay=None):
                 if not rendered.startswith("---\n") or agent["instructions"] not in rendered:
                     raise ForgeError("Invalid role frontmatter/instruction parity")
             outputs[f".{platform}/agents/{identity}.{extension}"] = rendered.encode()
+    outputs["MODELS.md"] = render_matrix(resolved, platforms, tiers).encode()
     for identity in manifest["skills"]:
         if not re.fullmatch(r"[a-z0-9-]+", identity):
             raise ForgeError("Unsafe skill ID")

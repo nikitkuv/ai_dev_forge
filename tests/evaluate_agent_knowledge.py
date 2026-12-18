@@ -1,6 +1,6 @@
 """Prepare fresh-session inputs, run mechanical oracles, validate measured trial records.
 
-No model invocation or synthetic agent scores. See scenarios/06-agent-knowledge.md.
+No model invocation or synthetic agent scores. See openspec/specs/agent-knowledge-reuse/spec.md.
 """
 import argparse
 import json

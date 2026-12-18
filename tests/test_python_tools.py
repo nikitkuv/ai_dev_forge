@@ -12,6 +12,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -57,6 +58,13 @@ class CoreTests(Repository):
         # A byte budget catches long-line prompt growth that a 150-line limit misses.
         router = (ROOT / ".ai/templates/adapters/codex/AGENTS.md").read_bytes()
         self.assertLessEqual(len(router), 9500)
+
+    def test_project_template_documents_optional_agents(self):
+        template = core.yaml_value(core.text(ROOT, ".ai/templates/project.yaml"))
+        for platform in ("codex", "claude", "opencode"):
+            self.assertNotIn("agents", template["models"][platform])
+        raw = (ROOT / ".ai/templates/project.yaml").read_text(encoding="utf-8")
+        self.assertIn("# agents:", raw)
 
     def test_duplicate_yaml_and_unsafe_tags_fail(self):
         for source in ("id: one\nid: two", "a: !!python/object/apply:os.system ['exit']"):
@@ -303,6 +311,274 @@ class AdapterTests(Repository):
         labels = [item["path"] for item in staged_inputs["files"]]
         self.assertTrue(any(label.startswith(".ai-next/") for label in labels))
         self.assertIn(".ai/custom/router-shared.md", labels)
+
+
+class AdapterModelResolution(Repository):
+    def resolved(self, config):
+        manifest = core.load_yaml(self.root, ".ai/framework/manifest.yaml")
+        tiers = {identity: core.load_yaml(self.root, f".ai/framework/agents/{identity}.yaml")["model_tier"]
+                 for identity in manifest["subagents"]}
+        return adapters.resolve_models(config, tiers)
+
+    def test_partial_override_inherits_tier_fields(self):
+        config = self.consumer()
+        config["models"]["codex"]["agents"] = {"tester": {"model": "gpt-6-luna"}}
+        self.assertEqual(self.resolved(config)["codex"]["tester"],
+                         {"model": "gpt-6-luna", "effort": "medium", "override": True})
+        config["models"]["codex"]["agents"] = {"tester": {"reasoning_effort": "xhigh"}}
+        self.assertEqual(self.resolved(config)["codex"]["tester"],
+                         {"model": "gpt-6-luna", "effort": "xhigh", "override": True})
+
+    def test_full_override_and_untouched_agents(self):
+        config = self.consumer()
+        config["models"]["codex"]["agents"] = {
+            "reviewer": {"model": "gpt-6.2-sol", "reasoning_effort": "xhigh"}}
+        resolved = self.resolved(config)["codex"]
+        self.assertEqual(resolved["reviewer"],
+                         {"model": "gpt-6.2-sol", "effort": "xhigh", "override": True})
+        self.assertEqual(resolved["implementer"],
+                         {"model": "gpt-6.1-terra", "effort": "high", "override": False})
+
+    def test_absent_agents_key_preserves_tier_mapping(self):
+        config = self.consumer()
+        resolved = self.resolved(config)
+        for platform in ("codex", "claude", "opencode"):
+            for agent_id, entry in resolved[platform].items():
+                self.assertFalse(entry["override"])
+                tier = core.load_yaml(self.root, f".ai/framework/agents/{agent_id}.yaml")["model_tier"]
+                mapping = config["models"][platform][tier]
+                self.assertEqual(entry["model"], mapping["model"])
+                if platform == "opencode":
+                    self.assertIsNone(entry["effort"])
+                elif platform == "claude":
+                    self.assertEqual(entry["effort"], "high")  # consumer mode is native_subagents
+                else:
+                    self.assertEqual(entry["effort"], mapping["reasoning_effort"])
+
+    def test_unknown_override_id_fails(self):
+        config = self.consumer()
+        config["models"]["codex"]["agents"] = {"no-such-agent": {"model": "gpt-6-luna"}}
+        with self.assertRaisesRegex(core.ForgeError, "codex.*no-such-agent"):
+            self.resolved(config)
+
+    def test_empty_or_unknown_field_override_fails(self):
+        config = self.consumer()
+        for override in ({}, {"effort": "high"}):
+            config["models"]["codex"]["agents"] = {"tester": override}
+            with self.assertRaises(core.ForgeError):
+                self.resolved(config)
+        del config["models"]["codex"]["agents"]
+        config["models"]["opencode"]["agents"] = {"implementer": {"reasoning_effort": "high"}}
+        with self.assertRaises(core.ForgeError):
+            self.resolved(config)
+
+    def test_claude_agents_key_fails(self):
+        config = self.consumer()
+        config["models"]["claude"]["agents"] = {}
+        with self.assertRaises(core.ForgeError):
+            self.resolved(config)
+
+    def test_codex_override_effort_enum(self):
+        config = self.consumer()
+        config["models"]["codex"]["agents"] = {"tester": {"reasoning_effort": "minimal"}}
+        with self.assertRaises(core.ForgeError):
+            self.resolved(config)
+        for effort in ("low", "medium", "high", "xhigh", "max"):
+            config["models"]["codex"]["agents"] = {"tester": {"reasoning_effort": effort}}
+            self.assertEqual(self.resolved(config)["codex"]["tester"]["effort"], effort)
+
+    def test_opencode_override_requires_provider_form(self):
+        config = self.consumer()
+        config["models"]["opencode"]["agents"] = {"implementer": {"model": "opus"}}
+        with self.assertRaises(core.ForgeError):
+            self.resolved(config)
+        config["models"]["opencode"]["agents"] = {"implementer": {"model": "anthropic/claude-opus-4-6"}}
+        entry = self.resolved(config)["opencode"]["implementer"]
+        self.assertEqual(entry, {"model": "anthropic/claude-opus-4-6", "effort": None, "override": True})
+
+    def test_disabled_opencode_override_shape_validated_without_tier_resolution(self):
+        config = self.consumer(opencode=False)
+        config["models"]["opencode"]["agents"] = {"implementer": {"model": "anthropic/claude-opus-4-6"}}
+        resolved = self.resolved(config)
+        self.assertNotIn("opencode", resolved)
+        config["models"]["opencode"]["agents"] = {"no-such-agent": {"model": "anthropic/claude-opus-4-6"}}
+        with self.assertRaises(core.ForgeError):
+            self.resolved(config)
+
+    def test_claude_native_mode_forces_high_effort(self):
+        config = self.consumer()
+        for entry in self.resolved(config)["claude"].values():
+            self.assertEqual(entry["effort"], "high")
+        config["role_execution"]["mode"] = "claude_with_codex"
+        config["models"]["claude"]["fast"]["effort"] = "medium"
+        self.assertEqual(self.resolved(config)["claude"]["tester"]["effort"], "medium")
+
+    def test_rendered_agents_use_overrides(self):
+        config = self.consumer()
+        config["models"]["codex"]["agents"] = {
+            "reviewer": {"model": "gpt-6.2-sol", "reasoning_effort": "xhigh"}}
+        config["models"]["opencode"]["agents"] = {"implementer": {"model": "anthropic/claude-opus-4-6"}}
+        self.write(".ai/project.yaml", core.canonical(config))
+        outputs, _ = adapters.render(self.root / ".ai", self.root)
+        reviewer = tomllib.loads(outputs[".codex/agents/reviewer.toml"].decode())
+        self.assertEqual(reviewer["model"], "gpt-6.2-sol")
+        self.assertEqual(reviewer["model_reasoning_effort"], "xhigh")
+        implementer = tomllib.loads(outputs[".codex/agents/implementer.toml"].decode())
+        self.assertEqual((implementer["model"], implementer["model_reasoning_effort"]),
+                         ("gpt-6.1-terra", "high"))
+        self.assertIn('model: "anthropic/claude-opus-4-6"',
+                      outputs[".opencode/agents/implementer.md"].decode())
+
+    def test_claude_render_preserves_tier_behavior(self):
+        config = self.consumer()
+        outputs, _ = adapters.render(self.root / ".ai", self.root)
+        manifest = core.load_yaml(self.root, ".ai/framework/manifest.yaml")
+        for identity in manifest["subagents"]:
+            content = outputs[f".claude/agents/{identity}.md"].decode()
+            tier = core.load_yaml(self.root, f".ai/framework/agents/{identity}.yaml")["model_tier"]
+            self.assertIn(f'model: "{config["models"]["claude"][tier]["model"]}"', content)
+            self.assertIn('effort: "high"', content)
+        config["role_execution"]["mode"] = "claude_with_codex"
+        config["models"]["claude"]["fast"]["effort"] = "medium"
+        self.write(".ai/project.yaml", core.canonical(config))
+        outputs, _ = adapters.render(self.root / ".ai", self.root)
+        self.assertIn('effort: "medium"', outputs[".claude/agents/tester.md"].decode())
+        self.assertIn('effort: "high"', outputs[".claude/agents/reviewer.md"].decode())
+
+    def matrix_row(self, matrix, agent_id):
+        row = next(line for line in matrix.splitlines() if line.startswith(f"| {agent_id} |"))
+        return [cell.strip() for cell in row.strip("|").split("|")]
+
+    def test_null_disabled_platform_mapping_still_renders(self):
+        config = self.consumer(opencode=False)
+        config["models"]["opencode"] = None
+        self.write(".ai/project.yaml", core.canonical(config))
+        resolved = self.resolved(config)
+        self.assertNotIn("opencode", resolved)
+        outputs, _ = adapters.render(self.root / ".ai", self.root)
+        self.assertNotIn(".opencode/agents/reviewer.md", outputs)
+        self.assertIn("MODELS.md", outputs)
+        config["platforms"]["opencode"]["enabled"] = True
+        with self.assertRaises(core.ForgeError):
+            self.resolved(config)
+
+    def test_non_dict_model_mappings_fail_cleanly(self):
+        config = self.consumer()
+        config["models"]["codex"] = ["oops"]
+        with self.assertRaises(core.ForgeError):
+            self.resolved(config)
+        config["models"]["codex"] = {"strong": None, "balanced": {"model": "m", "reasoning_effort": "high"},
+                                     "fast": {"model": "m", "reasoning_effort": "medium"}}
+        with self.assertRaises(core.ForgeError):
+            self.resolved(config)
+        config["models"] = None
+        with self.assertRaises(core.ForgeError):
+            self.resolved(config)
+
+    def test_explicit_null_agents_mapping_fails(self):
+        config = self.consumer()
+        config["models"]["codex"]["agents"] = None
+        with self.assertRaises(core.ForgeError):
+            self.resolved(config)
+        del config["models"]["codex"]["agents"]
+        config["models"]["opencode"]["agents"] = None
+        with self.assertRaises(core.ForgeError):
+            self.resolved(config)
+
+    def test_matrix_escapes_pipe_in_model_ids(self):
+        config = self.consumer()
+        config["models"]["codex"]["agents"] = {"tester": {"model": "foo|bar"}}
+        self.write(".ai/project.yaml", core.canonical(config))
+        outputs, _ = adapters.render(self.root / ".ai", self.root)
+        matrix = outputs["MODELS.md"].decode()
+        row = next(line for line in matrix.splitlines() if line.startswith("| tester |"))
+        self.assertIn("foo\\|bar / medium*", row)
+        self.assertEqual(row.count("|") - row.count("\\|"), 6)  # five cells, six unescaped pipes
+
+    def test_override_change_flows_through_preview_and_lock(self):
+        config = self.consumer()
+        baseline = adapters.preview(self.root)[0]
+        adapters.apply(self.root, baseline["preview_token"])
+        config["models"]["codex"]["agents"] = {
+            "reviewer": {"model": "gpt-6.2-sol", "reasoning_effort": "xhigh"}}
+        self.write(".ai/project.yaml", core.canonical(config))
+        fresh = adapters.preview(self.root)[0]
+        self.assertNotEqual(fresh["preview_token"], baseline["preview_token"])
+        changed = {change["path"] for change in fresh["changes"]}
+        self.assertIn(".codex/agents/reviewer.toml", changed)
+        self.assertIn("MODELS.md", changed)
+        self.assertNotIn(".codex/agents/implementer.toml", changed)
+        adapters.apply(self.root, fresh["preview_token"])
+        lock = core.load_yaml(self.root, ".ai/framework.lock")
+        self.assertEqual(lock["python_adapter_state"]["outputs"]["MODELS.md"],
+                         core.digest((self.root / "MODELS.md").read_bytes()))
+        self.assertEqual(adapters.preview(self.root)[0]["changes"], [])
+
+    def test_matrix_lists_every_subagent_and_platform(self):
+        self.consumer()
+        outputs, _ = adapters.render(self.root / ".ai", self.root)
+        matrix = outputs["MODELS.md"].decode()
+        manifest = core.load_yaml(self.root, ".ai/framework/manifest.yaml")
+        rows = [line for line in matrix.splitlines()
+                if line.startswith("| ") and not line.startswith(("| Agent", "| ---"))]
+        self.assertEqual(len(rows), len(manifest["subagents"]))
+        cells = self.matrix_row(matrix, "reviewer")
+        self.assertEqual(cells[1], "strong")
+        self.assertIn("gpt-6.2-sol / high", cells[2])
+        self.assertIn("opus / high", cells[3])
+        self.assertIn("example/strong", cells[4])
+
+    def test_matrix_marks_overrides_and_disabled_platforms(self):
+        config = self.consumer()
+        config["models"]["codex"]["agents"] = {"tester": {"reasoning_effort": "xhigh"}}
+        config["models"]["opencode"]["agents"] = {"implementer": {"model": "anthropic/claude-opus-4-6"}}
+        self.write(".ai/project.yaml", core.canonical(config))
+        outputs, _ = adapters.render(self.root / ".ai", self.root)
+        matrix = outputs["MODELS.md"].decode()
+        tester = self.matrix_row(matrix, "tester")
+        self.assertTrue(tester[2].endswith("*"))
+        self.assertFalse(tester[3].endswith("*"))
+        self.assertFalse(tester[4].endswith("*"))
+        implementer = self.matrix_row(matrix, "implementer")
+        self.assertTrue(implementer[4].endswith("*"))
+        self.assertFalse(implementer[2].endswith("*"))
+        config["platforms"]["opencode"]["enabled"] = False
+        self.write(".ai/project.yaml", core.canonical(config))
+        outputs, _ = adapters.render(self.root / ".ai", self.root)
+        matrix = outputs["MODELS.md"].decode()
+        for identity in core.load_yaml(self.root, ".ai/framework/manifest.yaml")["subagents"]:
+            self.assertEqual(self.matrix_row(matrix, identity)[4], "disabled")
+
+    def test_matrix_claude_effort_follows_native_mode(self):
+        config = self.consumer()
+        config["models"]["claude"]["fast"]["effort"] = "medium"
+        self.write(".ai/project.yaml", core.canonical(config))
+        outputs, _ = adapters.render(self.root / ".ai", self.root)
+        self.assertEqual(self.matrix_row(outputs["MODELS.md"].decode(), "tester")[3], "haiku / high")
+        config["role_execution"]["mode"] = "claude_with_codex"
+        self.write(".ai/project.yaml", core.canonical(config))
+        outputs, _ = adapters.render(self.root / ".ai", self.root)
+        self.assertEqual(self.matrix_row(outputs["MODELS.md"].decode(), "tester")[3], "haiku / medium")
+
+    def test_matrix_collision_requires_approval(self):
+        self.consumer()
+        preview = adapters.preview(self.root)[0]
+        adapters.apply(self.root, preview["preview_token"])
+        self.write("MODELS.md", "manual edit\n")
+        preview = adapters.preview(self.root)[0]
+        self.assertIn("MODELS.md", preview["collisions"])
+        with self.assertRaises(core.ForgeError):
+            adapters.apply(self.root, preview["preview_token"])
+        adapters.apply(self.root, preview["preview_token"], ["MODELS.md"])
+        self.assertNotIn("manual edit", core.text(self.root, "MODELS.md"))
+
+    def test_lock_and_preview_cover_matrix(self):
+        self.consumer()
+        preview = adapters.preview(self.root)[0]
+        adapters.apply(self.root, preview["preview_token"])
+        lock = core.load_yaml(self.root, ".ai/framework.lock")
+        self.assertIn("MODELS.md", lock["python_adapter_state"]["outputs"])
+        self.assertEqual(adapters.preview(self.root)[0]["changes"], [])
 
 
 class RuntimeTests(Repository):

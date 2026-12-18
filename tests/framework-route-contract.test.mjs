@@ -20,7 +20,7 @@ test("project template requires an explicit valid role mode", async () => {
   const project = await read(".ai/templates/project.yaml");
   assert.match(project, /schema_version: 2/);
   assert.match(project, /role_execution:\n  mode: null/);
-  assert.match(project, /strong: \{model: gpt-6.1-sol, reasoning_effort: high\}/);
+  assert.match(project, /strong: \{model: gpt-6\.2-sol, reasoning_effort: high\}/);
   assert.match(project, /balanced: \{model: gpt-6\.1-terra, reasoning_effort: high\}/);
   assert.match(project, /fast: \{model: gpt-6-luna, reasoning_effort: medium\}/);
   const valid = new Set(["claude_with_codex", "codex_with_claude", "native_subagents"]);
@@ -29,12 +29,14 @@ test("project template requires an explicit valid role mode", async () => {
 });
 
 test("Claude native subagents use high effort without changing other route defaults", async () => {
-  const [agent, project, generation] = await Promise.all([
+  const [agent, project, generation, resolver] = await Promise.all([
     read(".ai/templates/adapters/claude/agent.md"),
     read(".ai/templates/project.yaml"),
-    read(".ai/04-create-platform-adapters.md")
+    read(".ai/04-create-platform-adapters.md"),
+    read(".ai/tools/forge_adapters.py")
   ]);
-  assert.match(agent, /'high' if role_execution\.mode == 'native_subagents' else/);
+  assert.match(agent, /effort: \{\{ resolved\.claude\[agent\.id\]\.effort \| tojson \}\}/);
+  assert.match(resolver, /platform == "claude" and mode == "native_subagents"/);
   assert.match(project, /claude:\n    strong: \{model: opus, effort: high\}/);
   assert.match(generation, /`effort: high` for every generated Claude agent when `role_execution\.mode` is `native_subagents`/);
   assert.match(generation, /native-only override does not change the managed `codex_with_claude` route/);
@@ -103,4 +105,14 @@ test("task review findings are limited to the production surface", async () => {
   assert.match(workflow, /canonical-only issue remains out of contract/i);
   assert.match(taskTemplate, /production_review_paths: \[\]/);
   assert.match(taskTemplate, /supporting_evidence_paths: \[\]/);
+});
+
+test("model override invariants and the matrix pointer are declared", async () => {
+  const [contracts, router] = await Promise.all([
+    read(".ai/framework/contracts.yaml"),
+    read(".ai/templates/adapters/codex/AGENTS.md")
+  ]);
+  assert.match(contracts, /per_agent_model_overrides_are_optional_and_inherit_tier_fields/);
+  assert.match(contracts, /models_matrix_matches_rendered_adapters/);
+  assert.match(router, /MODELS\.md/);
 });
