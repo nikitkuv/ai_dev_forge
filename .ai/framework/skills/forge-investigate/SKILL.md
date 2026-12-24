@@ -5,7 +5,7 @@ description: Investigate a material codebase problem outside the Epic/TASK workf
 
 # Investigate Ad Hoc
 
-Use this workflow only when the user explicitly asks to investigate a concrete codebase problem outside normal Backlog execution, or explicitly names an existing `INV-NNNN`. The main orchestrator performs the work itself. Do not invoke `context-collector`, `documentation-researcher`, `implementer`, `reviewer`, `tester`, `epic-planner`, or any other generated subagent.
+Use this workflow only when the user explicitly asks to investigate a concrete codebase problem outside normal Backlog execution, or explicitly names an existing `INV-NNNN`. The orchestrator owns the INV, permissions and direct fixes. Delegate research to the strong `investigator` under .ai/CONVENTIONS.md#planning after recording the baseline. Do not diagnose locally.
 
 ## Establish scope and create the record
 
@@ -16,7 +16,7 @@ Use this workflow only when the user explicitly asks to investigate a concrete c
 
 ## Investigate flexibly
 
-Choose the methods that best answer the question. You may inspect code and history, trace data or control flow, run existing checks, add temporary instrumentation, create bounded experiments, benchmark, profile, compare alternatives, or use other repository-appropriate tools. There is no mandatory order and no subagent route.
+Have investigator choose the methods that best answer the question. Under its direction the orchestrator may inspect code and history, trace data or control flow, run existing checks, add temporary instrumentation, create bounded experiments, benchmark, profile, compare alternatives, or use other repository-appropriate tools. Return only new experiment observations to investigator for interpretation.
 
 Keep the INV useful rather than chronological: record material methods, exact commands or sources, measurement conditions, observations, and evidence. Separate observed facts from hypotheses and conclusions. Update relevant paths and baseline context when the scope becomes clearer.
 

@@ -136,3 +136,19 @@ test("stage collapse is proportional with recorded rationale and legacy plans st
   assert.match(contracts, /stage_collapse:[\s\S]*?silent_collapse: forbidden/);
   assert.match(contracts, /legacy_approved_plans: continue_without_reinterview/);
 });
+
+test("planning authority is delegated across intake, design and task revisions", async () => {
+  const skill = (name) => read(`.ai/framework/skills/forge-${name}/SKILL.md`);
+  const contract = await read(".ai/framework/contracts.yaml");
+  assert.match(contract, /orchestrator_design_or_planning: forbidden/);
+  for (const id of ["investigator", "solution-architect", "epic-planner"]) {
+    const role = await read(`.ai/framework/agents/${id}.yaml`);
+    assert.match(role, /model_tier: strong/);
+    assert.match(role, /mode: read_only/);
+    assert.match(role, /spawn_policy: forbidden/);
+  }
+  assert.match(await skill("intake-feature"), /solution-architect/);
+  assert.match(await skill("intake-bug"), /investigator/);
+  assert.match(await skill("prepare-epic"), /solution-architect.*epic-planner in decompose mode.*detail mode/);
+  assert.match(await skill("run-task"), /epic-planner in replan mode/);
+});

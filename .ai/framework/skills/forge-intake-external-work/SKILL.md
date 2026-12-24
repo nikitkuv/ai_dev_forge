@@ -5,6 +5,8 @@ description: Read and classify work candidates from an explicitly configured pro
 
 # Intake External Work
 
+Follow .ai/CONVENTIONS.md#planning. Delegate technical gaps to investigator and product intent, constraints and system design to solution-architect. Reuse the resulting INT at feature intake.
+
 ## Establish the optional integration boundary
 
 1. Read `.ai/framework/integrations/contracts.yaml`, `.ai/CONVENTIONS.md`, canonical documents, execution state, Git state, and the optional `.ai/integrations/` registry.

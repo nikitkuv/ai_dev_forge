@@ -5,9 +5,8 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 
 const REQUIRED_NODE = [18, 18, 0];
-const REQUIRED_MODEL = "gpt-6.1-sol";
-const REQUIRED_EFFORT = "high";
-const REQUIRED_ROLES = new Set(["epic-planner", "reviewer"]);
+const ROLE_MODELS = null;
+const REQUIRED_ROLES = new Set(["investigator", "solution-architect", "epic-planner", "reviewer"]);
 const WINDOWS_EXTENSIONS = [".exe", ".cmd", ".bat", ""];
 
 function json(value) {
@@ -183,7 +182,9 @@ export function main(argv = process.argv.slice(2), env = process.env, cwd = proc
   const options = parseArgs(argv);
   const check = preflight(env, cwd);
   if (options.preflight) { json({ provider: "codex-cli", transport: "exec", ...check }); return check.available ? 0 : 2; }
-  if (!REQUIRED_ROLES.has(options.role)) throw new Error("--role must be epic-planner or reviewer.");
+  if (!REQUIRED_ROLES.has(options.role)) throw new Error("Unsupported Forge role.");
+  const mapping = ROLE_MODELS?.[options.role];
+  if (!mapping) throw new Error("Missing role mapping. Sync adapters first.");
   if (!options["prompt-file"]) throw new Error("--prompt-file is required.");
   if (!check.available) { json({ provider: "codex-cli", transport: "exec", fallback: "forbidden", ...check }); return 2; }
   const promptFile = resolve(cwd, options["prompt-file"]);
@@ -194,7 +195,7 @@ export function main(argv = process.argv.slice(2), env = process.env, cwd = proc
   if (!Number.isFinite(timeout) || timeout <= 0) throw new Error("FORGE_ROLE_TIMEOUT_MS must be positive and finite.");
   const result = run(
     check.codexPath,
-    ["exec", "--ephemeral", "--sandbox", "read-only", "--model", REQUIRED_MODEL, "--config", `model_reasoning_effort='${REQUIRED_EFFORT}'`, "--color", "never", "-"],
+    ["exec", "--ephemeral", "--sandbox", "read-only", "--model", mapping.model, "--config", `model_reasoning_effort='${mapping.effort}'`, "--color", "never", "-"],
     { cwd, env: runtimeEnv, input: prompt, timeout }
   );
   const exitCode = result.error?.code === "ETIMEDOUT" ? 124 : result.error ? 1 : result.status === 0 && !result.stdout?.trim() ? 1 : result.status ?? 1;
@@ -202,8 +203,8 @@ export function main(argv = process.argv.slice(2), env = process.env, cwd = proc
     provider: "codex-cli",
     transport: "exec",
     role: options.role,
-    model: REQUIRED_MODEL,
-    reasoning_effort: REQUIRED_EFFORT,
+    model: mapping.model,
+    reasoning_effort: mapping.effort,
     fresh: true,
     ephemeral: true,
     read_only: true,

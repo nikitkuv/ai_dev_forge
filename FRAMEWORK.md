@@ -8,7 +8,7 @@
 
 ## Интервью планирования эпика и Contract Sketch
 
-Подготовка эпика проходит ступенчатым интервью с подтверждением каждой ступени: цель и ожидаемый результат → дизайн интерфейса → риски и критические пути → скелет декомпозиции. Артефакт ступени подтверждается пользователем до начала следующей; отвергнутая ступень дорабатывается и подтверждается повторно, пока последующие остаются нетронутыми. Ступени можно объединять только для bounded эпиков с записанной rationale и названием объединённых ступеней в Epic User Validation History; молчаливое схлопывание запрещено.
+Первые три этапа готовит `solution-architect`, декомпозицию и детали — `epic-planner`. Оркестратор ведёт диалог и записывает подтверждения. Подготовка эпика проходит ступенчатым интервью с подтверждением каждой ступени: цель и ожидаемый результат → дизайн интерфейса → риски и критические пути → скелет декомпозиции. Артефакт ступени подтверждается пользователем до начала следующей; отвергнутая ступень дорабатывается и подтверждается повторно, пока последующие остаются нетронутыми. Ступени можно объединять только для bounded эпиков с записанной rationale и названием объединённых ступеней в Epic User Validation History; молчаливое схлопывание запрещено.
 
 Ступень интерфейса перечисляет контракты, схемы, форматы данных и границы компонентов с предполагаемой формой в `Interface Delta` внутри Implementation Strategy; значимые решения помечаются ADR-кандидатами с их драйверами. Скелет называет каждую TASK с ровно одним независимо проверяемым результатом и зависимостями, без test cases, change maps и fuzz-деталей. Детали — planned test cases, change maps, fuzz plans, delivery-track evidence — заполняет `epic-planner` только после подтверждения скелета, используя подтверждённый скелет и `Interface Delta` как вход. Plan Approval сверяет заполненный план с артефактами интервью: несогласованное изменение интерфейса или scope возвращает план на ступени интервью, а не утверждается молча.
 
@@ -18,7 +18,7 @@
 
 ## Planner/reviewer routing
 
-`epic-planner` и `reviewer` имеют neutral definitions и native agents на Codex, Claude Code и OpenCode. Один обязательный `role_execution.mode` в `.ai/project.yaml` выбирает маршрут для обеих ролей: `claude_with_codex`, `codex_with_claude` или `native_subagents`. OpenCode-led setup предлагает `native_subagents` при отсутствии утверждённого route. Cross-provider preflight или runtime failure никогда не переключает provider неявно.
+`investigator`, `solution-architect`, `epic-planner` и `reviewer` имеют neutral definitions и native agents на Codex, Claude Code и OpenCode. Один обязательный `role_execution.mode` в `.ai/project.yaml` выбирает маршрут для всех четырёх ролей: `claude_with_codex`, `codex_with_claude` или `native_subagents`. OpenCode-led setup предлагает `native_subagents` при отсутствии утверждённого route. Cross-provider preflight или runtime failure никогда не переключает provider неявно.
 
 ## Локальная автоматизация
 
@@ -32,7 +32,7 @@ Read-only сборка: `next-id`, `evidence-check`, `review-packet`, `checks-ne
 
 - продуктовые и архитектурные цели утверждаются пользователем;
 - execution-состояние восстанавливается из файлов, а не из истории чата;
-- сильная основная модель оркестрирует специализированных субагентов;
+- основная модель оркестрирует специализированных субагентов;
 - Codex CLI, Claude Code CLI и OpenCode получают нативные adapters из одного нейтрального источника;
 - каждый lifecycle-переход имеет явный gate.
 
@@ -85,7 +85,7 @@ project/
 
 ## Слой `.ai/`
 
-`.ai/` — копируемый framework bundle: `BOOTSTRAP.md`, шесть numbered workflows, `CONVENTIONS.md`, `framework/manifest.yaml`, `framework/contracts.yaml`, одиннадцать нейтральных agent definitions, семнадцать portable skills, canonical и adapter templates.
+`.ai/` — копируемый framework bundle: `BOOTSTRAP.md`, шесть numbered workflows, `CONVENTIONS.md`, `framework/manifest.yaml`, `framework/contracts.yaml`, тринадцать нейтральных agent definitions, семнадцать portable skills, canonical и adapter templates.
 
 Ownership: framework-owned release files; project-owned `.ai/project.yaml`, `.ai/framework.lock`, `.ai/custom/`, optional `investigations/`, `intents/`, `quality/mutation-testing/`, canonical и execution-файлы; generated adapters пересоздаются после collision preview.
 
@@ -117,17 +117,19 @@ EPIC-001  TASK-001  BUG-001  ADR-001  INV-0001  INT-0001  MUT-0001
 | `balanced` | `gpt-6.2-sol`, `low` | `sonnet`, `high` |
 | `fast` | `gpt-6-luna`, `medium` | `haiku`, `high` |
 
-В Codex `epic-planner` и `security-auditor` по умолчанию получают `gpt-6.3-astra` и наследуют `high` от `strong`. Проект может переопределить defaults. Скрытая замена tier запрещена. В режиме `native_subagents` Claude Code агенты получают override `effort: high`. `.ai/framework.lock` хранит hashes neutral sources и generated outputs.
+В Codex `investigator`, `solution-architect`, `epic-planner` и `security-auditor` по умолчанию получают `gpt-6.3-astra` и наследуют `high` от `strong`. Проект может переопределить defaults. Скрытая замена tier запрещена. В режиме `native_subagents` Claude Code агенты получают override `effort: high`. `.ai/framework.lock` хранит hashes neutral sources и generated outputs.
 
 ## Оркестратор и субагенты
 
-Основная сессия — сильный оркестратор: общается с пользователем, вызывает skills и agents, маршрутизирует findings, изменяет canonical status, управляет gates.
+Оркестратор общается с пользователем, вызывает skills и agents, маршрутизирует findings, изменяет canonical status, управляет gates.
 
 | Agent | Tier | Ответственность |
 | --- | --- | --- |
 | `context-collector` | fast | canonical/execution/Git/code evidence |
 | `documentation-researcher` | fast | внешняя документация |
-| `epic-planner` | strong | Epic decomposition, risks, review focus и verification planning |
+| `investigator` | strong | исследование кода, диагностика и проверка гипотез |
+| `solution-architect` | strong | Intent, требования, системный дизайн, интерфейсы, ADR и риски |
+| `epic-planner` | strong | дорожная карта, декомпозиция, детализация, проверка и Replan |
 | `implementer` | balanced | одна TASK, production-код и тесты |
 | `reviewer` | strong | независимый read-only review |
 | `tester` | fast | focused, affected, fuzz smoke и scoped Task checks |
@@ -248,9 +250,9 @@ Severity описывает последствия, priority задаётся п
 
 ## Ad hoc investigations
 
-Основной агент проводит ad hoc исследование без вызова субагентов.
+Техническое исследование выполняет `investigator`. Оркестратор ведёт INV и выполняет разрешённые эксперименты.
 
-`forge-investigate` — lifecycle-independent workflow основного оркестратора без generated subagents. Каждое материальное исследование получает `INV-NNNN` в `investigations/`. Outcomes: `no_action`, `promoted`, `fixed_directly`, `unresolved`. Для `fixed_directly` INV содержит path-level ledger добавленных, изменённых и удалённых файлов, verification и fingerprint. Backlog, plan и TASK могут хранить `research_refs`.
+`forge-investigate` — lifecycle-independent workflow с участием investigator. Каждое материальное исследование получает `INV-NNNN` в `investigations/`. Outcomes: `no_action`, `promoted`, `fixed_directly`, `unresolved`. Для `fixed_directly` INV содержит path-level ledger добавленных, изменённых и удалённых файлов, verification и fingerprint. Backlog, plan и TASK могут хранить `research_refs`.
 
 ## Синхронизация адаптеров
 

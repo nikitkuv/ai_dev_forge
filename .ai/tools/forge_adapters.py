@@ -25,13 +25,27 @@ def _check_model(platform, label, model):
         raise ForgeError(f"OpenCode model must be provider-qualified: {label}")
 
 
+PLANNING_ROLES = ("investigator", "solution-architect", "epic-planner")
+ROUTED_ROLES = (*PLANNING_ROLES, "reviewer")
+
+
+def project_role_model(root, config, provider, role):
+    manifest = load_yaml(root, ".ai/framework/manifest.yaml")
+    tiers = {name: load_yaml(root, f".ai/framework/agents/{name}.yaml")["model_tier"]
+             for name in manifest["subagents"]}
+    resolved = resolve_models(config, tiers)
+    if role not in resolved.get(provider, {}):
+        raise ForgeError(f"Unavailable role: {provider}.{role}")
+    return resolved[provider][role]
+
+
 def resolve_models(config, tiers):
     """Effective models per enabled platform: {platform: {agent_id: {model, effort, override}}}.
 
     tiers maps every manifest subagent ID to its neutral model_tier. Optional
     project-owned models.<platform>.agents.<id> overrides merge over the tier
     mapping per field (Codex: model/reasoning_effort; OpenCode: model only).
-    Claude overrides are rejected; native_subagents forces high Claude effort.
+    Claude overrides are rejected; native Claude defaults to high effort.
     Disabled platforms are shape-validated but absent from the result.
     """
     platforms = config.get("platforms", {})
@@ -59,6 +73,9 @@ def resolve_models(config, tiers):
                 raise ForgeError(f"Override mapping must be a mapping: {platform}.agents")
         else:
             overrides = {}
+        groups = platform_models[platform].get("groups", {})
+        if not isinstance(groups, dict) or set(groups) - {"planning"}:
+            raise ForgeError(f"Unsupported model groups: {platform}")
         for agent_id, override in overrides.items():
             if agent_id not in tiers:
                 raise ForgeError(f"Unknown subagent override: {platform}.{agent_id}")
@@ -72,6 +89,21 @@ def resolve_models(config, tiers):
                 _check_model(platform, f"{platform}.agents.{agent_id}", override["model"])
             if "reasoning_effort" in override and override["reasoning_effort"] not in _EFFORTS:
                 raise ForgeError(f"Unresolved effort: {platform}.agents.{agent_id}")
+        planning = groups.get("planning", {})
+        if "planning" in groups:
+            key = "reasoning_effort" if platform == "codex" else "effort"
+            fields = {"model"} if platform == "opencode" else {"model", key}
+            if not isinstance(planning, dict) or not planning or set(planning) - fields:
+                raise ForgeError(f"Invalid planning group: {platform}")
+            if "model" in planning:
+                _check_model(platform, f"{platform}.groups.planning", planning["model"])
+            if platform == "claude" and mode == "native_subagents" and planning.get(key, "high") != "high":
+                raise ForgeError("Native Claude planning requires high effort")
+            if key in planning and planning[key] not in _EFFORTS:
+                raise ForgeError(f"Invalid planning effort: {platform}")
+        else:
+            # Previously configured projects inherit their planner's overrides.
+            planning = overrides.get("epic-planner", {})
         if not platforms.get(platform, {}).get("enabled"):
             continue
         tier_maps = {}
@@ -91,13 +123,16 @@ def resolve_models(config, tiers):
         entries = {}
         for agent_id, tier in tiers.items():
             entry = dict(tier_maps[tier])
-            override = overrides.get(agent_id)
+            override = dict(planning) if agent_id in PLANNING_ROLES else {}
+            override.update(overrides.get(agent_id, {}))
             if override:
                 entry["model"] = override.get("model", entry["model"])
                 if platform == "codex" and "reasoning_effort" in override:
                     entry["effort"] = override["reasoning_effort"]
             if platform == "claude" and mode == "native_subagents":
                 entry["effort"] = "high"
+            elif platform == "claude":
+                entry["effort"] = override.get("effort", entry["effort"])
             entry["override"] = bool(override)
             entries[agent_id] = entry
         resolved[platform] = entries
@@ -110,7 +145,7 @@ def render_matrix(resolved, platforms, tiers):
         "# Subagent model matrix",
         "",
         "Generated from `.ai/project.yaml` by adapter sync — do not edit.",
-        "`*` marks a per-agent override; unmarked values come from the agent's tier default.",
+        "`*` marks a planning group or per-agent override; unmarked values come from the agent's tier default.",
         "",
     ]
     rows = [["Agent", "Tier", "Codex", "Claude", "OpenCode"]]
@@ -236,7 +271,11 @@ def render(bundle_root, root, config=None, overlay=None):
             for directory in (".agents", ".claude"):
                 outputs[f"{directory}/skills/{identity}/{relative}"] = data
     for platform, launcher in (("claude", "codex-role-runner.mjs"), ("codex", "claude-role-runner.mjs")):
-        outputs[f".{platform}/forge/{launcher}"] = bundle_source(f"templates/adapters/{platform}/{launcher}").encode()
+        provider = "codex" if platform == "claude" else "claude"
+        settings = {name: resolved[provider][name] for name in ROUTED_ROLES}
+        source = bundle_source(f"templates/adapters/{platform}/{launcher}")
+        outputs[f".{platform}/forge/{launcher}"] = source.replace(
+            "const ROLE_MODELS = null;", f"const ROLE_MODELS = {json.dumps(settings, sort_keys=True)};").encode()
     return outputs, _input_state(sources)
 
 

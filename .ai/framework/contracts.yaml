@@ -100,7 +100,8 @@ intent_records:
 ad_hoc_investigations:
   invocation: explicit_user_request
   execution_owner: orchestrator
-  subagent_invocation: forbidden
+  research_owner: investigator
+  direct_fix_owner: orchestrator
   lifecycle_coupling: forbidden
   record:
     id_format: INV-NNNN
@@ -222,6 +223,16 @@ mutation_testing:
 machine_tokens:
   AWAITING_EPIC_ACCEPTANCE: "AWAITING EPIC ACCEPTANCE"
   AWAITING_USER_ACCEPTANCE: "AWAITING USER ACCEPTANCE"
+
+planning:
+  tier: strong
+  orchestrator: [dispatch, clarification, confirmation, validation, persistence]
+  orchestrator_design_or_planning: forbidden
+  technical_research: investigator
+  intent_requirements_system_design_interfaces_risks: solution-architect
+  roadmap_decomposition_detail_replan: epic-planner
+  unavailable_role: block_without_fallback
+  reuse: current_evidence_and_confirmed_stage_outputs
 
 epic_planning_interview:
   conductor: orchestrator
@@ -516,8 +527,12 @@ quality_gates:
       includes: [executable_production_code, runtime_configuration, schemas, migrations, generated_runtime_assets, packaging, production_build, deployment_artifacts]
       criterion: contents_can_change_shipped_behavior
     supporting_evidence:
-      includes: [tests, fixtures, snapshots, golden_files, test_only_configuration, development_tooling, examples, other_non_production_artifacts]
+      includes: [tests, fixtures, snapshots, golden_files, test_only_configuration, development_tooling, examples, non_canonical_documentation, other_non_production_artifacts]
       criterion: contents_cannot_change_shipped_behavior
+    empty_production_surface:
+      requires: [explicit_empty_production_review_paths, nonempty_changed_paths, all_changed_paths_classified_as_supporting]
+      production_fingerprint: sha256_of_empty_json_array
+      production_diff: empty
     ambiguous_path_requires: orchestrator_classification_rationale
     canonical_and_lifecycle_records: context_only
     fingerprints: [whole_implementation_fingerprint, production_surface_fingerprint]
@@ -617,7 +632,7 @@ invariants:
   - contract_sketch_shapes_are_approved_before_implementation_and_bound_at_task_start
   - sketch_shape_changes_route_through_replan
   - missing_sketch_never_blocks_legacy_tasks
-  - investigations_are_orchestrator_only_and_invoke_no_subagents
+  - investigations_require_investigator_for_research
   - investigation_outcome_is_no_action_promoted_fixed_directly_or_unresolved
   - direct_investigation_fixes_require_explicit_authorization_and_a_verified_change_ledger
   - investigation_results_never_change_development_lifecycle_automatically

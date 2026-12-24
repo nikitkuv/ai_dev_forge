@@ -5,6 +5,8 @@ description: Record explicit user acceptance for a verified Forge TASK, close an
 
 # Complete a TASK
 
+Follow .ai/CONVENTIONS.md#planning. Send substantive plan changes to epic-planner in replan mode and design issues to solution-architect.
+
 ## Verify acceptance eligibility
 
 Run `python .ai/tools/forge.py evidence-check <TASK-path>` for the mechanical part: status, delivery track, recorded fingerprints versus the current whole/production sets, and Epic gate inputs. Treat `insufficient`/`stale` verdicts as blockers; `mechanically_eligible` still requires the judgment checks below.

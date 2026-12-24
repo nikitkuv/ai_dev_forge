@@ -1,5 +1,6 @@
 """Framework migration command behavior using synthetic consumer projects."""
 import json
+import yaml
 from pathlib import Path
 import shutil
 import subprocess
@@ -334,11 +335,16 @@ class ApplyTests(Repository):
 
     def test_migration_4_17_adds_matrix_without_decisions(self):
         shipped = str(core.load_yaml(ROOT, ".ai/framework/manifest.yaml")["framework"]["version"])
-        self.assertEqual(shipped, "4.17.0")
+        self.assertEqual(shipped, "4.18.0")
         entries = core.load_yaml(ROOT, ".ai/framework/migrations.yaml")["versions"]
         self.assertIn("4.17.0", entries)
+        self.assertIn("4.18.0", entries)
         self.consumer()
-        # Roll the consumer back to the previous release; the staged bundle is the new one.
+        # Model a 4.16 consumer with tiers only, before per-agent settings existed.
+        old = core.load_yaml(self.root, ".ai/project.yaml")
+        old["models"]["codex"].pop("agents")
+        old["models"]["codex"].pop("groups")
+        self.write(".ai/project.yaml", yaml.safe_dump(old, sort_keys=False))
         manifest = core.load_yaml(self.root, ".ai/framework/manifest.yaml")
         manifest["framework"]["version"] = "4.16.0"
         self.write(".ai/framework/manifest.yaml", core.canonical(manifest))

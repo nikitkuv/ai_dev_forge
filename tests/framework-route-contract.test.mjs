@@ -7,10 +7,10 @@ const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 test("manifest declares the three role-execution modes and both external routes", async () => {
   const manifest = await read(".ai/framework/manifest.yaml");
   assert.match(manifest, /version: \d+\.\d+\.\d+/);
-  assert.match(manifest, /roles: \[epic-planner, reviewer\]/);
+  assert.match(manifest, /roles: \[investigator, solution-architect, epic-planner, reviewer\]/);
   assert.match(manifest, /supported_modes: \[claude_with_codex, codex_with_claude, native_subagents\]/);
   assert.match(manifest, /fallback: forbidden/);
-  assert.match(manifest, /claude_with_codex:[\s\S]*?orchestrator: claude[\s\S]*?provider: codex-cli[\s\S]*?transport: exec[\s\S]*?model: gpt-6.1-sol[\s\S]*?reasoning_effort: high/);
+  assert.match(manifest, /claude_with_codex:[\s\S]*?orchestrator: claude[\s\S]*?provider: codex-cli[\s\S]*?transport: exec[\s\S]*?model_source: resolved\.codex\[role\]/);
   assert.match(manifest, /codex_with_claude:[\s\S]*?orchestrator: codex[\s\S]*?provider: claude-code-cli[\s\S]*?minimum_cli_version: 2\.1\.203[\s\S]*?permission_mode: plan/);
   assert.match(manifest, /native_subagents:[\s\S]*?orchestrator: active_platform[\s\S]*?external_preflight: false[\s\S]*?claude_reasoning_effort: high/);
   assert.match(manifest, /opencode_default_when_primary: true/);
