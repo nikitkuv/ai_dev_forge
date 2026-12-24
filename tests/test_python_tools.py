@@ -1007,6 +1007,48 @@ class LifecycleTests(Repository):
         with self.assertRaisesRegex(core.ForgeError, "Missing recorded input"):
             lifecycle.review_packet(self.root, task)
 
+    def test_documentation_only_review_packet_and_evidence_use_the_same_classification(self):
+        subprocess.run(["git", "init", "--quiet"], cwd=self.root, check=True, capture_output=True)
+        self.write("docs/guide.md", "# Guide\n")
+        subprocess.run(["git", "add", "docs/guide.md"], cwd=self.root, check=True, capture_output=True)
+        subprocess.run(["git", "-c", "user.email=t@example.com", "-c", "user.name=t",
+                        "commit", "--quiet", "-m", "base"], cwd=self.root, check=True, capture_output=True)
+        base = core.git_capture(self.root, ["rev-parse", "HEAD"])["stdout"].strip()
+        self.write("docs/guide.md", "# Updated guide\n")
+        empty_fingerprint = core.digest(b"[]")
+        whole_fingerprint = core.snapshot(self.root, ["docs/guide.md"])["fingerprint"]
+        task = self.write_task("execution/active/EPIC-001-example/tasks/TASK-001.md", "TASK-001",
+                               "AWAITING USER ACCEPTANCE", review_fp=empty_fingerprint,
+                               testing_fp=whole_fingerprint)
+        content = core.text(self.root, task).replace("BASE", base).replace(
+            "changed_paths: [src/service.py, tests/test_service.py]", "changed_paths: [docs/guide.md]"
+        ).replace(
+            "production_review_paths: [src/service.py]", "production_review_paths: []"
+        ).replace(
+            "supporting_evidence_paths: [tests/test_service.py]", "supporting_evidence_paths: [docs/guide.md]"
+        )
+        self.write(task, content)
+
+        packet = lifecycle.review_packet(self.root, task, compact=True)
+        self.assertEqual(packet["fingerprints"]["production_surface"], empty_fingerprint)
+        self.assertEqual(packet["diffs"]["production_surface"]["block_ids"], [])
+        self.assertIn("+# Updated guide", packet["diff_blocks"][0])
+        evidence = lifecycle.evidence_check(self.root, task)
+        self.assertEqual(evidence["review_freshness"]["verdict"], "fresh")
+        self.assertEqual(evidence["testing_currency"]["verdict"], "fresh")
+
+        self.write("docs/guide.md", "# Revised guide\n")
+        evidence = lifecycle.evidence_check(self.root, task)
+        self.assertEqual(evidence["review_freshness"]["verdict"], "fresh")
+        self.assertEqual(evidence["testing_currency"]["verdict"], "stale")
+
+        self.write(task, content.replace("supporting_evidence_paths: [docs/guide.md]",
+                                         "supporting_evidence_paths: {docs/guide.md: true}"))
+        with self.assertRaisesRegex(core.ForgeError, "review_packet.supporting_evidence_paths"):
+            lifecycle.review_packet(self.root, task)
+        evidence = lifecycle.evidence_check(self.root, task)
+        self.assertEqual(evidence["review_freshness"]["verdict"], "insufficient")
+
     def test_shared_diff_preserves_surface_specific_renames_and_literal_untracked_paths(self):
         def git(*args):
             subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True)

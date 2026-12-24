@@ -54,7 +54,7 @@ Pass the cases to the implementer and reconcile case IDs with actual test refere
 7. If the actual changed or affected surface exceeds the approved Verification Plan, correct the implementation scope or update the in-scope verification selection with an explicit rationale. Removing or weakening an approved check requires orchestrator disposition; changed Task scope still requires Replan.
 8. Record a compact Implementation Summary, including base revision, affected-surface or risk changes, acceptance/risk-to-test traceability, independent test oracles, test-change classifications, RED/GREEN evidence or the not-applicable rationale, selected command evidence, incremented revision, reproducible whole-implementation fingerprint, and reproducible production-surface fingerprint in the TASK. Classify every review-relevant changed path by production effect:
    - `production_review_paths` contains executable production code and runtime configuration, schemas, migrations, generated runtime assets, packaging, production build, or deployment artifacts whose contents can change shipped behavior;
-   - `supporting_evidence_paths` contains tests, fixtures, snapshots, golden files, test-only configuration, development tooling, examples, and other files that cannot change shipped behavior;
+   - `supporting_evidence_paths` contains tests, fixtures, snapshots, golden files, test-only configuration, development tooling, examples, non-canonical documentation, and other files that cannot change shipped behavior;
    - record a rationale for every ambiguous path. Canonical and lifecycle records remain context only and belong to neither list.
 9. Build a Review Packet containing:
    - TASK and Epic-plan paths;
@@ -65,6 +65,8 @@ Pass the cases to the implementer and reconcile case IDs with actual test refere
    - implementation summary, acceptance/risk-to-test traceability, independent test oracles, test-change classifications, tests added or changed, RED/GREEN evidence, selected checks, and known limitations.
    - linked external source keys and the approved source intent covered by this TASK, when applicable.
    Exclude canonical documents, ADRs, Epic plans, TASK files, lifecycle metadata, and review-record edits from both path lists and diffs. They remain reference inputs for interpreting the acceptance criteria. Before invocation, the orchestrator independently validates and, within its existing authority, corrects its canonical records.
+
+   For an implementation that changes only supporting files, record `production_review_paths: []` and list the same nonempty set of paths in `changed_paths` and `supporting_evidence_paths`. Use the empty production diff and its production-surface fingerprint from `review-packet` (SHA-256 of the UTF-8 bytes of `[]`). Keep the supporting diff and whole-implementation fingerprint. For example, a test-only fix or an edit to a user guide that cannot change shipped behavior can use this form.
 
 ## Fast track
 
@@ -83,6 +85,9 @@ Any implementation change after fast assurance invalidates the whole assurance r
 ## Standard track
 
 Use this branch for `delivery_track: standard`, every legacy TASK without a track, and every TASK escalated from fast. It preserves the independent reviewer and tester gates.
+
+An empty production surface still requires a current Review Packet, clean review evidence for that surface, and selected Task testing. Run the initial structured review when there is no matching clean review. For a supporting-only continuation with matching clean review evidence, reuse it and run the selected verification, including applicable documentation checks.
+
 10. Transition to `IN REVIEW` and determine review freshness from the production fingerprint:
    - if no prior clean review has the same production fingerprint, or legacy evidence lacks a production fingerprint, read `.ai/project.yaml`, require a valid `role_execution.mode`, and build one prompt from the complete neutral `.ai/framework/agents/reviewer.yaml` contract plus the exact Review Packet. Route it exactly as configured: `native_subagents` invokes the active Codex, Claude Code, or OpenCode platform's generated reviewer with no external preflight; `claude_with_codex` requires Claude Code and uses `.claude/forge/codex-role-runner.mjs`; `codex_with_claude` requires Codex and uses `.codex/forge/claude-role-runner.mjs` with `models.claude.strong.model` and effort. OpenCode-led setup proposes the existing `native_subagents` value by default only when no approved route exists; it adds no mode and does not silently rewrite an approved value. For either external route, run preflight, block on unavailability or active-orchestrator mismatch, pass the prompt through a secure temporary file, and always remove the file. All routes use the same production-only blocking boundary. There is no fallback before or after execution; a non-zero exit, timeout, permission failure, runtime mismatch, packet-integrity failure, or malformed output blocks review;
    - if a protocol-complete `CLEAN` review has the same production fingerprint and packet integrity remains complete, preserve that review, record the current implementation revision as a supporting-only continuation, and do not invoke the strong reviewer. A changed whole-implementation fingerprint alone never invalidates clean production review.

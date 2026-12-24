@@ -179,6 +179,8 @@ fast_assurance:
 
 Use a reproducible Git commit, tree, or scoped diff hash for the whole implementation fingerprint and a reproducible hash of `production_review_paths` for the production fingerprint. Classify by production effect, not directory name: executable code plus runtime configuration, schemas, migrations, generated runtime assets, packaging, production build and deployment files are production when they can change shipped behavior; tests, fixtures, snapshots, golden files, test-only configuration, development tooling and examples are supporting evidence when they cannot. Record a rationale for ambiguous paths. Canonical and lifecycle records remain context only and belong to neither list.
 
+For a supporting-only implementation, such as a test-only fix or an edit to non-canonical documentation that cannot change shipped behavior, record `production_review_paths: []` and the same nonempty paths in `changed_paths` and `supporting_evidence_paths`. Use the production-surface fingerprint from `review-packet` (SHA-256 of the UTF-8 bytes of `[]`) and record an empty production diff. Record the supporting changes, whole-implementation fingerprint, and applicable verification evidence.
+
 Standard review evidence is current when its production fingerprint equals the current production fingerprint and packet integrity is complete. Standard testing evidence is current only for the current implementation revision and whole implementation fingerprint. Fast assurance is current only for the exact current whole implementation fingerprint and revalidated eligibility. Legacy TASKs without `delivery_track` are standard; legacy review evidence without a production fingerprint is not reusable and requires a fresh review.
 
 ## Implementation Summary

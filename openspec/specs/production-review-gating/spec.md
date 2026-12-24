@@ -17,6 +17,11 @@ The system SHALL classify every review-relevant changed path as a production rev
 - **WHEN** a changed test, fixture, snapshot, golden file, or test-only configuration cannot alter production behavior
 - **THEN** the Review Packet classifies it as supporting evidence and not as a production review path
 
+#### Scenario: An implementation changes supporting files only
+- **WHEN** the TASK changes only tests, non-canonical documentation, or other supporting files whose contents cannot alter shipped behavior
+- **THEN** the Review Packet SHALL accept an explicit `production_review_paths: []` with the same nonempty path list in `changed_paths` and `supporting_evidence_paths`, retain the whole-implementation fingerprint and diff, and record an empty production diff with the SHA-256 fingerprint of the UTF-8 bytes of `[]`
+- **AND** a standard TASK SHALL require matching clean review evidence, performing the initial structured review when no matching clean evidence exists, and SHALL run the applicable selected verification
+
 #### Scenario: An ambiguous path is classified
 - **WHEN** a changed artifact's production effect is not obvious from its path or extension
 - **THEN** the orchestrator records a classification rationale based on whether its contents can change shipped behavior

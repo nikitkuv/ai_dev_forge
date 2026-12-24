@@ -516,8 +516,12 @@ quality_gates:
       includes: [executable_production_code, runtime_configuration, schemas, migrations, generated_runtime_assets, packaging, production_build, deployment_artifacts]
       criterion: contents_can_change_shipped_behavior
     supporting_evidence:
-      includes: [tests, fixtures, snapshots, golden_files, test_only_configuration, development_tooling, examples, other_non_production_artifacts]
+      includes: [tests, fixtures, snapshots, golden_files, test_only_configuration, development_tooling, examples, non_canonical_documentation, other_non_production_artifacts]
       criterion: contents_cannot_change_shipped_behavior
+    empty_production_surface:
+      requires: [explicit_empty_production_review_paths, nonempty_changed_paths, all_changed_paths_classified_as_supporting]
+      production_fingerprint: sha256_of_empty_json_array
+      production_diff: empty
     ambiguous_path_requires: orchestrator_classification_rationale
     canonical_and_lifecycle_records: context_only
     fingerprints: [whole_implementation_fingerprint, production_surface_fingerprint]

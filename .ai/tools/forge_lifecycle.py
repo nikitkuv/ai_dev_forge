@@ -138,6 +138,17 @@ def _task_state(root, task_path):
     return content, frontmatter(content), workflow_state(content)
 
 
+def _supporting_only_packet(packet):
+    """Recognize an explicit empty production surface with complete supporting paths."""
+    changed = packet.get("changed_paths")
+    supporting = packet.get("supporting_evidence_paths")
+    return (packet.get("production_review_paths") == []
+            and isinstance(changed, list) and bool(changed)
+            and isinstance(supporting, list)
+            and all(isinstance(path, str) and recorded(path) for path in changed + supporting)
+            and sorted(changed) == sorted(supporting))
+
+
 def _fingerprint_report(root, paths, *, allow_empty=False):
     if not paths and allow_empty:
         return {"verdict": "current", "fingerprint": digest(canonical([]).encode()),
@@ -175,12 +186,13 @@ def evidence_check(root, task_path):
     those remain orchestrator judgments and are listed in requires_judgment."""
     content, meta, state = _task_state(root, task_path)
     packet = state.get("review_packet") or {}
-    changed = [p for p in (packet.get("changed_paths") or []) if recorded(p)]
-    production = [p for p in (packet.get("production_review_paths") or []) if recorded(p)]
+    changed_paths = packet.get("changed_paths")
+    production_paths = packet.get("production_review_paths")
+    changed = [p for p in changed_paths if recorded(p)] if isinstance(changed_paths, list) else []
+    production = [p for p in production_paths if recorded(p)] if isinstance(production_paths, list) else []
     whole = _fingerprint_report(root, changed)
     production_now = _fingerprint_report(
-        root, production, allow_empty=(packet.get("production_review_paths") == [] and bool(changed)
-                     and sorted(changed) == sorted(packet.get("supporting_evidence_paths") or [])))
+        root, production, allow_empty=_supporting_only_packet(packet))
     review = _compare("review", (state.get("review") or {}).get("production_fingerprint"), production_now)
     testing = _compare("testing", (state.get("testing") or {}).get("implementation_fingerprint"), whole)
     assurance = _compare("fast_assurance", (state.get("fast_assurance") or {}).get("implementation_fingerprint"), whole)
@@ -328,7 +340,7 @@ def review_packet(root, task_path, compact=False):
     changed = packet["changed_paths"]
     production = packet["production_review_paths"]
     supporting = packet["supporting_evidence_paths"]
-    if not production and sorted(changed) != sorted(supporting):
+    if not production and not _supporting_only_packet(packet):
         raise ForgeError("All changed paths must be supporting paths when the production surface is empty")
     base = _base_revision(content)
     whole = snapshot(root, changed)
