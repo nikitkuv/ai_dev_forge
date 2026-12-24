@@ -13,7 +13,7 @@ Use `python .ai/tools/forge.py adapters --diff` and the reviewed preview-token a
 Read:
 
 - `.ai/framework/manifest.yaml` and `.ai/framework/contracts.yaml`;
-- eleven `.ai/framework/agents/*.yaml` definitions;
+- thirteen `.ai/framework/agents/*.yaml` definitions;
 - sixteen `.ai/framework/skills/*/SKILL.md` sources;
 - `.ai/templates/project.yaml`;
 - `.ai/templates/README.md`;
@@ -33,7 +33,7 @@ Create or update `.ai/project.yaml` from its template while preserving project-o
 Require:
 
 - both `platforms.codex.enabled` and `platforms.claude.enabled` to be `true`, and one explicit boolean `platforms.opencode.enabled`;
-- `role_execution.mode` to be exactly `claude_with_codex`, `codex_with_claude`, or `native_subagents`, explicitly approved for both selected roles;
+- `role_execution.mode` to be exactly `claude_with_codex`, `codex_with_claude`, or `native_subagents`, explicitly approved for all routed roles;
 - when OpenCode is the selected operating platform and no approved route exists, propose the existing `native_subagents` value by default without adding a mode; never write it without approval or overwrite an existing approved route silently;
 - `documentation_language` to match the user's communication language;
 - `framework_language: en`;
@@ -50,8 +50,9 @@ models:
     strong: {model: gpt-6.2-sol, reasoning_effort: high}
     balanced: {model: gpt-6.2-sol, reasoning_effort: low}
     fast: {model: gpt-6-luna, reasoning_effort: medium}
+    groups:
+      planning: {model: gpt-6.3-astra}
     agents:
-      epic-planner: {model: gpt-6.3-astra}
       security-auditor: {model: gpt-6.3-astra}
   claude:
     strong: {model: opus, effort: high}
@@ -63,9 +64,9 @@ models:
     fast: {model: <provider/model-id>}
 ```
 
-The Codex and Claude values are framework defaults, not unresolved placeholders. OpenCode values are required explicit selections and each must be a non-empty `provider/model-id`; the angle-bracket values above describe the required form and are not renderable defaults. Accept provider aliases or full model IDs as explicit Codex or Claude overrides. Never invent an OpenCode provider/model, install or authenticate a provider, leave an enabled mapping unresolved, or silently upgrade or downgrade a tier. Warn if the main orchestrator session is not suitable for tier `strong`, but do not change that session.
+The Codex and Claude values are framework defaults, not unresolved placeholders. OpenCode values are required explicit selections and each must be a non-empty `provider/model-id`; the angle-bracket values above describe the required form and are not renderable defaults. Accept provider aliases or full model IDs as explicit Codex or Claude overrides. Never invent an OpenCode provider/model, install or authenticate a provider, leave an enabled mapping unresolved, or silently upgrade or downgrade a tier.
 
-Optional per-agent overrides live under `models.codex.agents.<id>` (`model` and/or `reasoning_effort`) and `models.opencode.agents.<id>` (`model` only, provider-qualified). Each omitted field inherits from the agent's tier mapping; absent `agents` keys preserve tier-only behavior. Override keys must be manifest-declared subagent IDs; null or empty mappings, unsupported fields, unknown IDs, and malformed models or efforts block rendering with the exact platform and key. `models.claude.agents` is rejected: Claude keeps tier-only mapping. Overrides for a disabled platform are shape-validated without requiring that platform's tier defaults. Overrides never change neutral tiers, delivery tracks, or role-execution routes.
+Optional per-agent overrides live under `models.codex.agents.<id>` (`model` and/or `reasoning_effort`) and `models.opencode.agents.<id>` (`model` only, provider-qualified). Resolve fields in order: individual overrides, models.<platform>.groups.planning for investigator, solution-architect and epic-planner, then the tier. Without a group reuse epic-planner overrides for the new roles. Group fields match platform tier fields. Native Claude requires high effort. Embed resolved routed roles keyed by ID (model, effort, override) as ROLE_MODELS in each provider launcher. Override keys must be manifest-declared subagent IDs; null or empty mappings, unsupported fields, unknown IDs, and malformed models or efforts block rendering with the exact platform and key. `models.claude.agents` is rejected: Claude supports tier and group settings. Overrides for a disabled platform are shape-validated without requiring that platform's tier defaults. Overrides never change neutral tiers, delivery tracks, or role-execution routes.
 
 ## Detect Collisions
 
@@ -89,6 +90,8 @@ Generate:
 AGENTS.md
 .codex/agents/context-collector.toml
 .codex/agents/documentation-researcher.toml
+.codex/agents/investigator.toml
+.codex/agents/solution-architect.toml
 .codex/agents/epic-planner.toml
 .codex/agents/implementer.toml
 .codex/agents/reviewer.toml
@@ -116,7 +119,7 @@ For each neutral agent, render `.ai/templates/adapters/codex/agent.toml` with:
 - the neutral `codex_sandbox_mode`.
 
 Copy all seventeen portable `SKILL.md` files verbatim into `.agents/skills/`.
-Copy the Codex-side Claude launcher template verbatim to `.codex/forge/claude-role-runner.mjs`.
+Render the Codex-side Claude launcher template with ROLE_MODELS from resolved provider roles to `.codex/forge/claude-role-runner.mjs`.
 
 ## Render Claude Code
 
@@ -126,6 +129,8 @@ Generate:
 CLAUDE.md
 .claude/agents/context-collector.md
 .claude/agents/documentation-researcher.md
+.claude/agents/investigator.md
+.claude/agents/solution-architect.md
 .claude/agents/epic-planner.md
 .claude/agents/implementer.md
 .claude/agents/reviewer.md
@@ -151,7 +156,7 @@ For each neutral agent, render `.ai/templates/adapters/claude/agent.md` with:
 
 Copy all seventeen portable `SKILL.md` files verbatim into `.claude/skills/`.
 
-Copy the Claude-side Codex launcher template verbatim to `.claude/forge/codex-role-runner.mjs`. The launcher must resolve an explicit `FORGE_CODEX_BIN` or a real installed Codex CLI, prioritize the Windows npm-global directory and the running Node directory before inherited PATH entries, validate `codex exec` and `codex login status`, remove inherited plugin broker and `BASH_ENV` variables from the child environment, and pass the prompt to fresh ephemeral read-only `codex exec` through stdin. It must never install Codex, create a user-level wrapper, write `BASH_ENV`, inspect or modify `CLAUDE_PLUGIN_DATA`, or connect to an app-server broker. Preserve every one of the eleven generated agents on Codex and Claude, including `epic-planner`, `reviewer`, `mutation-runner`, and `mutation-analyzer`, because `native_subagents` is a first-class mode. Render the complete neutral reviewer contract unchanged, including its production-only blocking findings, separate advisory non-production observations, and production-fingerprint review-reuse rules. Generate both launchers regardless of the selected mode or local prerequisite availability. Do not preflight, install, authenticate, or invoke either external runtime or a mutation backend while generating adapters.
+Render the Claude-side Codex launcher template with ROLE_MODELS from resolved provider roles to `.claude/forge/codex-role-runner.mjs`. The launcher must resolve an explicit `FORGE_CODEX_BIN` or a real installed Codex CLI, prioritize the Windows npm-global directory and the running Node directory before inherited PATH entries, validate `codex exec` and `codex login status`, remove inherited plugin broker and `BASH_ENV` variables from the child environment, and pass the prompt to fresh ephemeral read-only `codex exec` through stdin. It must never install Codex, create a user-level wrapper, write `BASH_ENV`, inspect or modify `CLAUDE_PLUGIN_DATA`, or connect to an app-server broker. Preserve every one of the thirteen generated agents on Codex and Claude, including `epic-planner`, `reviewer`, `mutation-runner`, and `mutation-analyzer`, because `native_subagents` is a first-class mode. Render the complete neutral reviewer contract unchanged, including its production-only blocking findings, separate advisory non-production observations, and production-fingerprint review-reuse rules. Generate both launchers regardless of the selected mode or local prerequisite availability. Do not preflight, install, authenticate, or invoke either external runtime or a mutation backend while generating adapters.
 
 ## Render OpenCode
 
@@ -160,6 +165,8 @@ When `platforms.opencode.enabled` is `true`, generate:
 ```text
 .opencode/agents/context-collector.md
 .opencode/agents/documentation-researcher.md
+.opencode/agents/investigator.md
+.opencode/agents/solution-architect.md
 .opencode/agents/epic-planner.md
 .opencode/agents/implementer.md
 .opencode/agents/reviewer.md
@@ -185,7 +192,7 @@ Verify the staged outputs:
 - `CLAUDE.md` contains exactly `@AGENTS.md`, so Claude Code imports the complete `AGENTS.md` router without duplication;
 - the imported router contains the complete Common Engineering Prohibitions without project-specific weakening;
 - Codex and Claude contain every declared agent and skill ID; enabled OpenCode contains every declared agent ID and discovers every declared skill through the shared `.agents/skills/` set;
-- `role_execution.mode` is valid and applies to both selected roles; both managed launchers and all three manifest routes exist; the Claude-to-Codex route uses stable `codex exec` with stdin prompt transport, pins fresh ephemeral read-only `gpt-6.1-sol/high`, and contains no plugin/app-server/broker dependency; the Claude route uses fresh non-persistent plan mode with restricted tools and the configured Claude strong mapping, native mode performs no external preflight, and every route forbids fallback;
+- `role_execution.mode` is valid and applies to all routed roles; both managed launchers and all three manifest routes exist; the Claude-to-Codex route uses stable `codex exec` with stdin prompt transport, uses fresh ephemeral read-only execution with resolved Codex role settings, and contains no plugin/app-server/broker dependency; the Claude route uses fresh non-persistent plan mode with restricted tools and the resolved Claude role mapping, native mode performs no external preflight, and every route forbids fallback;
 - additional project-owned agents and skills remain present and are excluded from Forge parity counts;
 - IDs, descriptions, tiers, role instructions, write/network/spawn boundaries, effective permissions, and skill bodies have cross-platform parity;
 - fast/standard delivery-track routing is identical on all enabled platforms, fast assurance remains orchestrator-owned, standard retains reviewer/tester, and no delivery track silently changes an agent model tier;
@@ -199,7 +206,7 @@ Verify the staged outputs:
 - no hook or MCP file was generated.
 - no `.ai/integrations/` file or project-local provider/tool name was generated or embedded;
 - no `quality/mutation-testing/` record was generated or embedded.
-- no `investigations/` record was generated or embedded; `forge-investigate` is present as a main-agent portable skill and invokes no generated subagent.
+- no `investigations/` record was generated or embedded; `forge-investigate` is present as a main-agent portable skill and delegates research to investigator.
 
 If any enabled platform fails, replace none. After all pass, replace all enabled adapter sets as one logical operation and restore every previous set if replacement validation fails.
 

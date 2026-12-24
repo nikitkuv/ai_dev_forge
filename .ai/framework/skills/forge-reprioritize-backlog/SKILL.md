@@ -5,6 +5,8 @@ description: Reprioritize the Epic Roadmap or Defect Queue while preserving user
 
 # Reprioritize the Backlog
 
+Follow .ai/CONVENTIONS.md#planning. Use epic-planner in roadmap mode for dependency or ordering proposals. Apply explicit user ordering mechanically when no analysis is needed.
+
 ## Build the evidence
 
 1. Read `BACKLOG.md`, relevant requirements, architecture, ADRs, every planned workspace, active or paused Epic state, and known external dependencies.

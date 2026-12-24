@@ -26,13 +26,15 @@ If the user intent or repository type is ambiguous, ask. Never infer that an exi
    - bootstrap mode;
    - documentation language;
    - enabled platforms: Codex, Claude Code, and OpenCode;
-   - one role-execution mode for both `epic-planner` and `reviewer`: `claude_with_codex`, `codex_with_claude`, or `native_subagents`;
+   - one role-execution mode for all routed roles (investigator, solution-architect, `epic-planner` and `reviewer`): `claude_with_codex`, `codex_with_claude`, or `native_subagents`;
    - when OpenCode is the selected operating platform and no approved route exists, propose existing `native_subagents` by default without adding a mode; still require explicit approval, and preserve an already approved route during migration;
    - whether the project accepts the bundled Codex and Claude `strong`, `balanced`, and `fast` model mappings or explicitly overrides them; for enabled OpenCode, require explicit provider-qualified `provider/model-id` values from user input or evidenced local `opencode models` output because no provider-independent defaults exist;
    - Git policy: `manual` or `auto_commit_after_acceptance`.
 5. After these settings are approved, create or update `.ai/project.yaml` from `.ai/templates/project.yaml` immediately. Persist the documentation language, enabled platforms, the explicit `role_execution.mode`, the accepted defaults or explicit model mappings, and Git policy so interrupted bootstrap can recover without conversation history. Never install, authenticate, preflight, invoke, or configure Codex, Claude Code, OpenCode, or an OpenCode model provider while recording this choice. Step 04 revalidates this configuration before rendering.
 6. Detect collisions with existing canonical files, project configuration, custom overlays, or generated adapters. Show the exact affected paths and request confirmation before overwriting project work.
 7. Create no synthetic INV or INT records, framework hooks, MCP configuration, CLI dependency, `.ai/integrations/` registry, mutation backend, or `quality/mutation-testing/` history. A clean project has no local integrations, investigation, intent, or mutation records. Preserve existing project-owned investigations, intents, integrations, mutation history, and connector infrastructure outside framework ownership; do not invoke connectors during bootstrap.
+
+After configuration and collision checks, use step 04 to sync adapters before the first delegated call. Resume after native agent discovery if required. Apply .ai/CONVENTIONS.md#planning to steps 01–03: solution-architect owns requirements and system design, investigator owns technical analysis and epic-planner owns roadmap proposals. Reuse unchanged adapters at step 04.
 
 ## Interrupted Bootstrap Recovery
 

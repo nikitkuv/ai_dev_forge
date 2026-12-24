@@ -45,7 +45,7 @@ test("OpenCode template renders every neutral agent through deterministic bounda
   const files = (await readdir(new URL("../.ai/framework/agents/", import.meta.url)))
     .filter((name) => name.endsWith(".yaml"));
 
-  assert.equal(ids.length, 11);
+  assert.equal(ids.length, 13);
   assert.deepEqual(files.map((name) => name.replace(/\.yaml$/, "")).sort(), [...ids].sort());
   assert.ok(template.startsWith("---\n"));
   assert.match(template, /mode: subagent/);

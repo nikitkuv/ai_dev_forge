@@ -317,7 +317,7 @@ class AdapterModelResolution(Repository):
         self.consumer()
         outputs, _ = adapters.render(self.root / ".ai", self.root)
         expected = {
-            ("gpt-6.3-astra", "high"): ("epic-planner", "security-auditor"),
+            ("gpt-6.3-astra", "high"): ("investigator", "solution-architect", "epic-planner", "security-auditor"),
             ("gpt-6.2-sol", "high"): ("reviewer", "mutation-analyzer"),
             ("gpt-6.2-sol", "low"): ("implementer", "epic-validator", "fuzzer"),
             ("gpt-6-luna", "medium"): ("context-collector", "documentation-researcher", "mutation-runner", "tester"),
@@ -328,6 +328,46 @@ class AdapterModelResolution(Repository):
                 agent = tomllib.loads(content.decode())
                 actual[Path(path).stem] = (agent["model"], agent["model_reasoning_effort"])
         self.assertEqual(actual, {identity: settings for settings, identities in expected.items() for identity in identities})
+
+    def test_planning_group_and_legacy_inheritance(self):
+        config = self.consumer()
+        codex = config["models"]["codex"]
+        del codex["groups"]
+        codex["agents"]["epic-planner"] = {"model": "legacy", "reasoning_effort": "xhigh"}
+        legacy = self.resolved(config)["codex"]
+        for name in adapters.PLANNING_ROLES:
+            self.assertEqual(legacy[name], legacy["epic-planner"])
+        codex["groups"] = {"planning": {"model": "plan", "reasoning_effort": "medium"}}
+        codex["agents"]["investigator"] = {"reasoning_effort": "high"}
+        config["models"]["opencode"]["groups"] = {"planning": {"model": "local/plan"}}
+        config["models"]["claude"]["groups"] = {"planning": {"model": "custom"}}
+        resolved = self.resolved(config)
+        self.assertEqual(resolved["codex"]["investigator"], {"model": "plan", "effort": "high", "override": True})
+        self.assertEqual(resolved["codex"]["epic-planner"], legacy["epic-planner"])
+        self.assertEqual(resolved["codex"]["solution-architect"]["effort"], "medium")
+        for name in adapters.PLANNING_ROLES:
+            self.assertEqual(resolved["opencode"][name]["model"], "local/plan")
+            self.assertEqual(resolved["claude"][name]["model"], "custom")
+        for bad in [None, {"other": {}}, {"planning": {}}, {"planning": {"reasoning_effort": "unknown"}}]:
+            codex["groups"] = bad
+            with self.assertRaises(core.ForgeError):
+                self.resolved(config)
+
+    def test_runners_match_provider_agents(self):
+        config = self.consumer()
+        config["models"]["codex"]["agents"]["reviewer"] = {"model": "custom-review", "reasoning_effort": "xhigh"}
+        config["models"]["claude"]["groups"] = {"planning": {"model": "custom-plan", "effort": "medium"}}
+        for host, provider in [("claude", "codex"), ("codex", "claude")]:
+            config["role_execution"]["mode"] = host + "_with_" + provider
+            outputs, _ = adapters.render(self.root / ".ai", self.root, config=config)
+            runner = outputs[f".{host}/forge/{provider}-role-runner.mjs"].decode()
+            mapping = json.loads(re.search(r"const ROLE_MODELS = (.*);", runner)[1])
+            for role in adapters.ROUTED_ROLES:
+                self.assertEqual(mapping[role], adapters.project_role_model(self.root, config, provider, role))
+            if provider == "codex":
+                self.assertEqual(mapping["reviewer"], {"model": "custom-review", "effort": "xhigh", "override": True})
+            else:
+                self.assertEqual(mapping["solution-architect"]["effort"], "medium")
 
     def test_partial_override_inherits_tier_fields(self):
         config = self.consumer()
@@ -351,6 +391,7 @@ class AdapterModelResolution(Repository):
     def test_absent_agents_key_preserves_tier_mapping(self):
         config = self.consumer()
         del config["models"]["codex"]["agents"]
+        del config["models"]["codex"]["groups"]
         resolved = self.resolved(config)
         for platform in ("codex", "claude", "opencode"):
             for agent_id, entry in resolved[platform].items():
@@ -1101,6 +1142,7 @@ class LifecycleTests(Repository):
     def test_cli_role_assignment_removes_transient_prompt(self):
         config = self.consumer()
         config["role_execution"]["mode"] = "claude_with_codex"
+        config["models"]["codex"]["agents"]["reviewer"] = {"model": "project-review", "reasoning_effort": "xhigh"}
         self.write(".ai/project.yaml", core.canonical(config))
         self.write(".ai/local/assignment.md", "Assignment text")
         instructions = core.load_yaml(self.root, ".ai/framework/agents/reviewer.yaml")["instructions"]
@@ -1111,7 +1153,7 @@ class LifecycleTests(Repository):
         prompt = fake.call_args[0][3]
         self.assertEqual(prompt.count(instructions), 1)
         self.assertIn("Assignment text", prompt)
-        self.assertEqual(fake.call_args[0][4:6], ("gpt-6.1-sol", "high"))
+        self.assertEqual(fake.call_args[0][4:6], ("project-review", "xhigh"))
         self.assertEqual(list((self.root / ".ai/local").glob("role-prompt-*.md")), [])
 
     def test_cli_next_id_json(self):

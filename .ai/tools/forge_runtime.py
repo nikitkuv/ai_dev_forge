@@ -332,7 +332,8 @@ def record_observation(root, task, operation, result):
 
 
 def role(root, provider, role_name, prompt, model, effort, timeout=900, preflight_only=False):
-    if role_name not in ("epic-planner", "reviewer") or provider not in ("codex", "claude"):
+    from forge_adapters import ROUTED_ROLES
+    if role_name not in ROUTED_ROLES or provider not in ("codex", "claude"):
         raise ForgeError("Unsupported role/provider")
     if effort not in ("low", "medium", "high", "xhigh", "max") or not model:
         raise ForgeError("Explicit model and supported effort required")
@@ -354,8 +355,6 @@ def role(root, provider, role_name, prompt, model, effort, timeout=900, prefligh
         except (ValueError, AttributeError):
             authenticated = False
     else:
-        if model != "gpt-6.1-sol" or effort != "high":
-            raise ForgeError("Configured claude_with_codex route requires gpt-6.1-sol/high")
         help_result = run([command, "exec", "--help"], root, 15, env=env)
         if help_result["exit_code"]:
             raise ForgeError("codex exec unavailable")

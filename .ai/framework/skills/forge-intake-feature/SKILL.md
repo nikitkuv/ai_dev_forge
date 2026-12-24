@@ -5,6 +5,8 @@ description: Add a new feature, product change, or retained future idea to an in
 
 # Intake a Feature or Product Change
 
+Follow .ai/CONVENTIONS.md#planning. After capturing the raw draft, delegate intent, alternatives, requirements and system design to solution-architect. Use investigator for unresolved technical questions and epic-planner for roadmap or replan.
+
 For authorized related INT/ADR/Backlog/plan edits, prefer `records-write` with symbolic ID aliases and an exact preview/apply token. It saves the prepared content together and checks structural consistency; it never grants intake/Replan approval or changes existing lifecycle status. Use `identity-check` for existing byte hashes and conflict diagnostics. Do not reserve IDs by repeatedly calling `next-id` or normalize historic IDs to a preferred padding width.
 
 ## Classify the request

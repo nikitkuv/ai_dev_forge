@@ -5,6 +5,8 @@ description: Recover planned, active, or paused Forge development state after in
 
 # Resume Development
 
+Follow .ai/CONVENTIONS.md#planning. Route unresolved research to investigator, system design to solution-architect and plan revisions to epic-planner in replan mode.
+
 Read the plan's optional `git_branch` and compare it with the current checkout before resuming writes. A mismatch or detached HEAD calls for locating the agreed checkout while preserving local changes. For a queued Epic, use the branch offer in `forge-prepare-epic` at Epic Start.
 
 ## Reconstruct state from durable evidence

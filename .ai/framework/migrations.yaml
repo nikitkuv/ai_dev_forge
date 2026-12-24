@@ -95,3 +95,6 @@ versions:
     notes:
       - Optional per-agent model overrides for Codex and OpenCode resolve before tier defaults; absent agents keys preserve existing mappings and behavior.
       - Adapter sync and migration now generate MODELS.md, the effective subagent model matrix; it is derived output with the usual collision protection.
+  "4.18.0":
+    notes:
+      - Sync all adapters before planning. Without groups.planning the new roles inherit the existing epic-planner override. External roles use the provider's corresponding agent settings, including reviewer.

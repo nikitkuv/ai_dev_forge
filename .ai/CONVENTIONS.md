@@ -83,9 +83,18 @@ Every INT records exactly one current outcome: `draft`, `accepted`, `promoted`, 
 
 Intent records are evidence history, not target product truth and not lifecycle state: they never control priority, readiness, status, acceptance, or commit permission. Epic preparation reads a linked INT as a primary input alongside `SPEC.md`, and material open questions block `OUTLINE → READY`.
 
+## Planning
+
+The orchestrator relays the original request, collects facts mechanically, asks questions, checks evidence and permissions, records approvals and applies approved edits. Never select architecture, formulate requirements, diagnose causes, decompose work or plan locally. This applies to every workflow including bootstrap, resume and scope changes. Use the configured role_execution mode for all four routed roles. Native calls use the generated agent. External calls use `python .ai/tools/forge.py role --orchestrator <active> --role <id> --assignment-file <path>` with a private temporary assignment removed afterwards. Block on mismatch, unavailable roles or invalid results. No fallback.
+
+- Send unresolved technical questions to investigator. Only explicit ad hoc investigation creates INV. For authorized experiments execute the requested bounded procedure and return observations.
+- Send intent, requirements, system design, architecture changes, ADRs, interfaces and risks to solution-architect. Send release ordering, decomposition, verification plans and Replan to epic-planner with mode roadmap, decompose, detail or replan.
+- Skip calls for mechanical edits and already confirmed, still applicable outputs. Use one role per required stage. Batch related questions within that stage. Pass original user wording once per assignment, constraints, compact confirmed deltas and exact path/section pointers. Avoid transcripts, whole workspaces and duplicate role prompts. Reuse findings across stages after checking baseline, paths and assumptions. Request only missing evidence or changed rows. No speculative next stages.
+- Relay Decision needed to the user. On revision_required return evidence to the responsible role and reconfirm from the earliest changed stage. Never let a role approve its own proposal.
+
 ## Ad hoc investigations
 
-`forge-investigate` lets the main orchestrator investigate a material codebase question without creating or advancing Bug, Epic, or TASK work and without invoking generated subagents. Each material investigation is stored as one `investigations/INV-NNNN-<short-name>.md` record derived from `.ai/templates/INVESTIGATION.md`.
+`forge-investigate` lets the main orchestrator investigate a material codebase question without creating or advancing Bug, Epic, or TASK work and with research delegated to the strong investigator. Each material investigation is stored as one `investigations/INV-NNNN-<short-name>.md` record derived from `.ai/templates/INVESTIGATION.md`.
 
 Every INV records exactly one current outcome: `no_action`, `promoted`, `fixed_directly`, or `unresolved`. Promotion uses the existing intake or Replan approval and writes reciprocal `research_refs`. A direct fix requires explicit user authorization and records added, modified, and removed paths, per-path intent, material effects, verification results, remaining risks, and a final commit/revision or scoped-diff reference. The INV explains the change; Git remains authoritative for the exact diff.
 

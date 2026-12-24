@@ -5,7 +5,8 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 
 const REQUIRED_CLAUDE = [2, 1, 203];
-const REQUIRED_ROLES = new Set(["epic-planner", "reviewer"]);
+const ROLE_MODELS = null;
+const REQUIRED_ROLES = new Set(["investigator", "solution-architect", "epic-planner", "reviewer"]);
 const ALLOWED_TOOLS = "Read,Grep,Glob,Bash";
 const DISALLOWED_TOOLS = [
   "Edit", "Write", "NotebookEdit", "Agent", "Task", "TeamCreate",
@@ -115,7 +116,8 @@ export function main(argv = process.argv.slice(2), env = process.env, cwd = proc
   const options = parseArgs(argv);
   const check = preflight(env, cwd);
   if (options.preflight) { json({ provider: "claude-code-cli", ...check }); return check.available ? 0 : 2; }
-  if (!REQUIRED_ROLES.has(options.role)) throw new Error("--role must be epic-planner or reviewer.");
+  if (!REQUIRED_ROLES.has(options.role)) throw new Error("Unsupported Forge role.");
+  const mapping = ROLE_MODELS?.[options.role] ?? options;
   if (!options["prompt-file"]) throw new Error("--prompt-file is required.");
   if (!check.available) { json({ provider: "claude-code-cli", fallback: "forbidden", ...check }); return 2; }
 
@@ -124,7 +126,7 @@ export function main(argv = process.argv.slice(2), env = process.env, cwd = proc
   const prompt = readFileSync(promptFile, "utf8");
   const timeout = Number.parseInt(env.FORGE_ROLE_TIMEOUT_MS || "900000", 10);
   if (!Number.isFinite(timeout) || timeout <= 0) throw new Error("FORGE_ROLE_TIMEOUT_MS must be positive and finite.");
-  const result = runClaude(buildClaudeArgs(options.model, options.effort), env, cwd, { input: prompt, timeout });
+  const result = runClaude(buildClaudeArgs(mapping.model, mapping.effort), env, cwd, { input: prompt, timeout });
   const timedOut = result.error?.code === "ETIMEDOUT";
   let parsed = null;
   let validOutput = false;
@@ -135,8 +137,8 @@ export function main(argv = process.argv.slice(2), env = process.env, cwd = proc
   json({
     provider: "claude-code-cli",
     role: options.role,
-    model: options.model,
-    effort: options.effort,
+    model: mapping.model,
+    effort: mapping.effort,
     permission_mode: "plan",
     allowed_tools: ALLOWED_TOOLS.split(","),
     disallowed_tools: DISALLOWED_TOOLS.split(","),

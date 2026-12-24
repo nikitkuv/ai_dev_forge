@@ -3,7 +3,15 @@ import test from "node:test";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { buildRuntimeEnv, findCodexCandidates, main, preflight } from "../.ai/templates/adapters/claude/codex-role-runner.mjs";
+import { buildRuntimeEnv, findCodexCandidates, preflight } from "../.ai/templates/adapters/claude/codex-role-runner.mjs";
+
+import { pathToFileURL } from "node:url";
+import { readFileSync } from "node:fs";
+const source = readFileSync(new URL("../.ai/templates/adapters/claude/codex-role-runner.mjs", import.meta.url), "utf8");
+const configured = source.replace("const ROLE_MODELS = null;", 'const ROLE_MODELS = {"reviewer":{"model":"custom-review","effort":"xhigh"},"epic-planner":{"model":"custom-plan","effort":"high"}};');
+const launcher = join(mkdtempSync(join(tmpdir(), "forge-launcher-")), "runner.mjs");
+writeFileSync(launcher, configured);
+const { main } = await import(pathToFileURL(launcher).href);
 
 function fixture(options = {}) {
   const root = mkdtempSync(join(tmpdir(), "forge-codex-cli-"));
@@ -18,7 +26,7 @@ if (args[0] === "exec") {
   process.stdin.setEncoding("utf8");
   process.stdin.on("data", (chunk) => { prompt += chunk; });
   process.stdin.on("end", () => {
-    const required = ["--ephemeral", "--sandbox", "read-only", "--model", "gpt-6.1-sol", "--config", "model_reasoning_effort='high'", "--color", "never", "-"];
+    const required = ["--ephemeral", "--sandbox", "read-only", "--model", process.env.FAKE_PLANNER ? "custom-plan" : "custom-review", "--config", process.env.FAKE_PLANNER ? "model_reasoning_effort='high'" : "model_reasoning_effort='xhigh'", "--color", "never", "-"];
     if (!required.every((value) => args.includes(value))) process.exit(8);
     if (process.env.FAKE_EXPECT_PROMPT && prompt !== process.env.FAKE_EXPECT_PROMPT) process.exit(9);
     if (process.env.BASH_ENV || process.env.CLAUDE_PLUGIN_DATA || process.env.CODEX_COMPANION_APP_SERVER_ENDPOINT) process.exit(10);
@@ -106,7 +114,7 @@ test("successful planner and reviewer calls pass the exact prompt through stdin"
   const work = mkdtempSync(join(tmpdir(), "forge-codex-success-"));
   writeFileSync(join(work, "planner.md"), "Epic assignment");
   writeFileSync(join(work, "reviewer.md"), "Review Packet with \"quoted\"\nmultiline content");
-  assert.equal(main(["--role", "epic-planner", "--prompt-file", "planner.md"], { FORGE_CODEX_BIN: command }, work), 0);
+  assert.equal(main(["--role", "epic-planner", "--prompt-file", "planner.md"], { FAKE_PLANNER: "1", FORGE_CODEX_BIN: command }, work), 0);
   assert.equal(main(["--role", "reviewer", "--prompt-file", "reviewer.md"], {
     FORGE_CODEX_BIN: command,
     FAKE_EXPECT_PROMPT: "Review Packet with \"quoted\"\nmultiline content",
@@ -130,8 +138,8 @@ test("a started task failure is returned as a Codex failure, not a fallback", ()
 test("runner source pins stable fresh read-only Codex exec settings", async () => {
   const source = await import("node:fs/promises").then(({ readFile }) => readFile(new URL("../.ai/templates/adapters/claude/codex-role-runner.mjs", import.meta.url), "utf8"));
   assert.match(source, /\["exec", "--ephemeral", "--sandbox", "read-only"/);
-  assert.match(source, /model_reasoning_effort='\$\{REQUIRED_EFFORT\}'/);
-  assert.match(source, /REQUIRED_EFFORT = "high"/);
+  assert.match(source, /model_reasoning_effort='\$\{mapping\.effort\}'/);
+  assert.match(source, /ROLE_MODELS\?\.\[options\.role\]/);
   assert.doesNotMatch(source, /codex-companion|app-server|CLAUDE_PLUGIN_DATA.*=/);
   assert.doesNotMatch(source, /--resume|--background|--write/);
   assert.match(source, /fallback: "forbidden"/);

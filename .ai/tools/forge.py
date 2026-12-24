@@ -189,7 +189,8 @@ def parser():
     c.add_argument("--authorized", action="store_true")
     c = sub.add_parser("role", help="Bounded external planner/reviewer transport; no automatic fallback")
     c.add_argument("--orchestrator", required=True, choices=["codex", "claude"])
-    c.add_argument("--role", required=True, choices=["reviewer", "epic-planner"])
+    from forge_adapters import ROUTED_ROLES
+    c.add_argument("--role", required=True, choices=ROUTED_ROLES)
     c.add_argument("--prompt-file")
     c.add_argument("--assignment-file", help="Assignment only; the helper embeds the neutral contract itself")
     c.add_argument("--preflight", action="store_true")
@@ -374,7 +375,8 @@ def main(argv=None):
         if mode != expected:
             raise ForgeError("Active-orchestrator/route mismatch; native mode must use native subagents")
         provider = "codex" if args.orchestrator == "claude" else "claude"
-        mapping = {"model": "gpt-6.1-sol", "effort": "high"} if provider == "codex" else config["models"]["claude"]["strong"]
+        from forge_adapters import project_role_model
+        mapping = project_role_model(root, config, provider, args.role)
         transient = None
         if args.assignment_file:
             transient = compose_role_prompt(root, args.role, args.assignment_file)

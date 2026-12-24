@@ -1,6 +1,6 @@
 framework:
   name: ai-dev-forge
-  version: 4.17.0
+  version: 4.18.0
   schema_version: 2
 
 adapters: [codex, claude, opencode]
@@ -72,13 +72,13 @@ skills:
   - forge-consolidate-knowledge
   - forge-sync-adapters
 
-subagents: [context-collector, documentation-researcher, epic-planner, implementer, reviewer, tester, epic-validator, fuzzer, security-auditor, mutation-runner, mutation-analyzer]
+subagents: [context-collector, documentation-researcher, investigator, solution-architect, epic-planner, implementer, reviewer, tester, epic-validator, fuzzer, security-auditor, mutation-runner, mutation-analyzer]
 
 role_execution:
   preferred_python_helper: .ai/tools/forge.py role
   legacy_launchers: supported_when_python_unavailable
   config_path: role_execution.mode
-  roles: [epic-planner, reviewer]
+  roles: [investigator, solution-architect, epic-planner, reviewer]
   supported_modes: [claude_with_codex, codex_with_claude, native_subagents]
   fallback: forbidden
   routes:
@@ -87,8 +87,7 @@ role_execution:
       provider: codex-cli
       transport: exec
       launcher: .claude/forge/codex-role-runner.mjs
-      model: gpt-6.1-sol
-      reasoning_effort: high
+      model_source: resolved.codex[role]
       permission_mode: read_only
       fresh: true
       session_persistence: false
@@ -97,7 +96,7 @@ role_execution:
       provider: claude-code-cli
       minimum_cli_version: 2.1.203
       launcher: .codex/forge/claude-role-runner.mjs
-      model_source: models.claude.strong
+      model_source: resolved.claude[role]
       permission_mode: plan
       tools: [Read, Grep, Glob, Bash]
       disallowed_tools: [Edit, Write, NotebookEdit, Agent, Task, TeamCreate, TeamDelete, SendMessage, WebFetch, WebSearch, Chrome, "mcp__*"]

@@ -5,6 +5,8 @@ description: Classify and record a reported defect in an initialized Forge proje
 
 # Intake a Bug
 
+Follow .ai/CONVENTIONS.md#planning. Delegate diagnosis and reproduction analysis to investigator. The orchestrator runs authorized experiments and records results. Send ambiguous requirements to solution-architect and remediation planning to epic-planner.
+
 ## Establish the affected state
 
 1. Read the reported behavior, relevant requirements, affected planned workspaces, active Epic and TASK files, user-validation history, accepted code history, explicitly referenced `INV-NNNN` records, obviously relevant investigations by subject, area, or relevant paths, and Git state. Confirm uncertain investigation matches with the user. Check their baseline and relevant paths, reuse applicable evidence and causes, and repeat only what changed or remains unsupported.

@@ -32,7 +32,7 @@ test("manifest and contracts expose a lifecycle-independent orchestrator workflo
   assert.match(manifest, /- investigations\//);
   assert.match(manifest, /- forge-investigate/);
   assert.match(contracts, /investigation_outcomes: \[no_action, promoted, fixed_directly, unresolved\]/);
-  assert.match(contracts, /ad_hoc_investigations:[\s\S]*?execution_owner: orchestrator[\s\S]*?subagent_invocation: forbidden/);
+  assert.match(contracts, /ad_hoc_investigations:[\s\S]*?execution_owner: orchestrator[\s\S]*?research_owner: investigator/);
   assert.match(contracts, /lifecycle_coupling: forbidden/);
   assert.match(contracts, /automatic_bug_epic_task_or_replan: forbidden/);
   assert.match(contracts, /commit_authorization_inference: forbidden/);
@@ -53,8 +53,8 @@ test("INV template is one flat canonical record with four outcomes and a direct-
 
 test("forge-investigate stays with the main agent and supports every disposition", async () => {
   const skill = await read(".ai/framework/skills/forge-investigate/SKILL.md");
-  assert.match(skill, /main orchestrator performs the work itself/i);
-  assert.match(skill, /Do not invoke `context-collector`[\s\S]*any other generated subagent/i);
+  assert.match(skill, /orchestrator owns the INV/i);
+  assert.match(skill, /Delegate research to the strong .investigator./i);
   assert.match(skill, /research_only[\s\S]*research_and_fix/);
   for (const outcome of ["no_action", "promoted", "fixed_directly", "unresolved"]) assert.match(skill, new RegExp(outcome));
   assert.match(skill, /does not require Task Start/i);
@@ -118,12 +118,12 @@ test("bootstrap, migration and adapter generation preserve history and distribut
   assert.match(sync, /Generate no `investigations\/` or `intents\/`/);
   assert.match(generation, /seventeen portable `SKILL\.md` files/);
   assert.match(router, /Diagnostics: `forge-investigate`/);
-  assert.match(router, /invokes no generated subagent/);
+  assert.match(router, /uses investigator/);
 });
 
 test("maintained documentation describes the same simple workflow", async () => {
   const docs = (await Promise.all(["README.md", "FRAMEWORK.md", "RUNBOOK.md", "MIGRATION.md"].map(read))).join("\n");
   for (const term of ["forge-investigate", "INV-NNNN", "no_action", "promoted", "fixed_directly", "unresolved", "research_refs"]) assert.match(docs, new RegExp(term));
-  assert.match(docs, /без вызова субагентов|не вызывает generated subagents/i);
+  assert.match(docs, /исследование выполняет .investigator./i);
   assert.match(docs, /added.*modified.*removed|добавленные, изменённые и удалённые/is);
 });
