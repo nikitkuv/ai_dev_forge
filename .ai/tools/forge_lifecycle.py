@@ -138,7 +138,10 @@ def _task_state(root, task_path):
     return content, frontmatter(content), workflow_state(content)
 
 
-def _fingerprint_report(root, paths):
+def _fingerprint_report(root, paths, *, allow_empty=False):
+    if not paths and allow_empty:
+        return {"verdict": "current", "fingerprint": digest(canonical([]).encode()),
+                "paths": 0, "missing": []}
     if not paths:
         return {"verdict": "insufficient", "reason": "No recorded paths"}
     snap = snapshot(root, [p for p in paths if isinstance(p, str)])
@@ -175,7 +178,9 @@ def evidence_check(root, task_path):
     changed = [p for p in (packet.get("changed_paths") or []) if recorded(p)]
     production = [p for p in (packet.get("production_review_paths") or []) if recorded(p)]
     whole = _fingerprint_report(root, changed)
-    production_now = _fingerprint_report(root, production)
+    production_now = _fingerprint_report(
+        root, production, allow_empty=(packet.get("production_review_paths") == [] and bool(changed)
+                     and sorted(changed) == sorted(packet.get("supporting_evidence_paths") or [])))
     review = _compare("review", (state.get("review") or {}).get("production_fingerprint"), production_now)
     testing = _compare("testing", (state.get("testing") or {}).get("implementation_fingerprint"), whole)
     assurance = _compare("fast_assurance", (state.get("fast_assurance") or {}).get("implementation_fingerprint"), whole)
@@ -263,6 +268,8 @@ def _scoped_diff(root, base, paths):
     """Diff from the recorded base revision to the current working tree, scoped
     to explicit paths. Untracked additions are listed separately: Git cannot
     diff a path it does not track yet."""
+    if not paths:
+        return {"paths": 0, "diff": "", "untracked": [], "diff_sha256": digest(b"")}
     result = git_capture(root, ["--literal-pathspecs", "diff", "--no-color", base, "--"] + paths, timeout=60)
     if result["exit_code"]:
         raise ForgeError(f"Git diff failed for base {base!r}: {result['stderr'].strip() or result['stdout'].strip()}")
@@ -314,16 +321,18 @@ def review_packet(root, task_path, compact=False):
     packet = state.get("review_packet") or {}
     for field in ("changed_paths", "production_review_paths", "supporting_evidence_paths"):
         paths = packet.get(field)
-        if not isinstance(paths, list) or (not paths and field != "supporting_evidence_paths"):
+        if not isinstance(paths, list) or (not paths and field == "changed_paths"):
             raise ForgeError(f"Missing recorded input: review_packet.{field}")
         if not all(isinstance(path, str) and path.strip() for path in paths):
             raise ForgeError(f"Invalid path in review_packet.{field}")
     changed = packet["changed_paths"]
     production = packet["production_review_paths"]
     supporting = packet["supporting_evidence_paths"]
+    if not production and sorted(changed) != sorted(supporting):
+        raise ForgeError("All changed paths must be supporting paths when the production surface is empty")
     base = _base_revision(content)
     whole = snapshot(root, changed)
-    production_snap = snapshot(root, production)
+    production_snap = _fingerprint_report(root, production, allow_empty=True)
     overlap = sorted(set(production) & set(supporting))
     ambiguous = packet.get("ambiguous_path_classification") or []
     result = {"task": task_path, "epic_id": meta.get("epic_id"), "base_revision": base,
@@ -332,8 +341,8 @@ def review_packet(root, task_path, compact=False):
                                "production_surface": production_snap["fingerprint"]},
               "surfaces": {"production_review_paths": production, "supporting_evidence_paths": supporting,
                            "ambiguous_path_classification": ambiguous},
-              "missing_paths": sorted({f["path"] for f in whole["files"] + production_snap["files"]
-                                       if f["kind"] == "missing"}),
+              "missing_paths": sorted({f["path"] for f in whole["files"] if f["kind"] == "missing"}
+                                      | set(production_snap["missing"])),
               "classification_warnings": {"production_supporting_overlap": overlap,
                                           "ambiguous_without_rationale": len(ambiguous)},
               **_review_diffs(root, base, changed, production, compact)}

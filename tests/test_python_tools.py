@@ -986,6 +986,24 @@ class LifecycleTests(Repository):
         content = core.text(self.root, task).replace("production_review_paths: [src/service.py]",
                                                      "production_review_paths: []")
         self.write(task, content)
+        with self.assertRaisesRegex(core.ForgeError, "All changed paths must be supporting paths"):
+            lifecycle.review_packet(self.root, task)
+        content = content.replace("changed_paths: [src/service.py, tests/test_service.py]",
+                                  "changed_paths: [tests/test_service.py]")
+        self.write(task, content)
+        packet = lifecycle.review_packet(self.root, task)
+        production = packet["diffs"]["production_surface"]
+        self.assertEqual(production["paths"], 0)
+        self.assertEqual(production["diff"], "")
+        self.assertEqual(production["untracked"], [])
+        self.assertIn("assert run() == 2", packet["diffs"]["whole_implementation"]["diff"])
+        evidence = lifecycle.evidence_check(self.root, task)
+        surface = evidence["current"]["production_surface"]
+        self.assertEqual(surface["verdict"], "current")
+        self.assertEqual(surface["fingerprint"], packet["fingerprints"]["production_surface"])
+        self.write(task, content.replace("  production_review_paths: []\n", ""))
+        self.assertEqual(lifecycle.evidence_check(self.root, task)["current"]["production_surface"]["verdict"],
+                         "insufficient")
         with self.assertRaisesRegex(core.ForgeError, "Missing recorded input"):
             lifecycle.review_packet(self.root, task)
 
