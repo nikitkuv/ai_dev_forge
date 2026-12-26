@@ -48,6 +48,8 @@ Repository behavior is evidence, not product truth.
 - Do not choose technologies, components, libraries, deployment, Tasks, Epics, estimates, or implementation status.
 - Keep framework instructions in English, but write the generated canonical document in the language recorded for the project.
 
+Before design, challenge material requirements with a concrete example and counterexample. Surface conflicting units, thresholds, tie rules, roles or errors that could change the result. Reuse confirmed answers. Ask only the question that distinguishes the plausible outcomes.
+
 ## Draft and Approval Workflow
 
 1. Summarize the current understanding and unresolved questions.

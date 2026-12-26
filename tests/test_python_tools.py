@@ -1309,10 +1309,14 @@ class MutationTests(Repository):
         return self.write_task_with_state(f"{workspace}/EPIC-001-example/tasks/TASK-001.md", "TASK-001", task_status)
 
     def write_task_with_state(self, path, identity, status):
+        self.write("service.txt", "checked implementation")
+        fp = core.snapshot(self.root, ["service.txt"])["fingerprint"]
         content = (f"---\ndocument_type: task\nid: {identity}\nepic_id: EPIC-001\ndefinition_status: approved\n"
                    f"status: {status}\ndelivery_track: standard\nstarted_at:\n---\n\n# {identity} — Example\n\n"
                    "## Workflow State\n\n```yaml\ncurrent_gate: task_start\nimplementation_revision: 0\n"
-                   "review_packet:\n  changed_paths: []\n  production_review_paths: []\n"
+                   "review_packet:\n  changed_paths: [service.txt]\n  production_review_paths: [service.txt]\n"
+                   f"review:\n  outcome: CLEAN\n  production_fingerprint: {fp}\n"
+                   f"testing:\n  outcome: passed\n  implementation_fingerprint: {fp}\n"
                    "```\n\n## Verification Plan\n\n- **Approach:** TDD\n"
                    "- **Fuzzing impact:** none\n- **Task fuzz smoke:** none\n\n"
                    "## Implementation Summary\n\n- **Base revision:** BASE\n- **Revision:** 0\n\n"
@@ -1502,10 +1506,7 @@ class MutationTests(Repository):
 
     def test_accept_record_appends_history_and_resolves_scheduled_bug(self):
         task = self.seeded(active=True)
-        lifecycle.transition_task(self.root, task, "IN PROGRESS",
-                                  apply_token=lifecycle.transition_task(self.root, task, "IN PROGRESS")["preview_token"])
-        lifecycle.transition_task(self.root, task, "AWAITING USER ACCEPTANCE",
-                                  apply_token=lifecycle.transition_task(self.root, task, "AWAITING USER ACCEPTANCE")["preview_token"])
+        self._to_acceptance(task)
         with self.assertRaisesRegex(core.ForgeError, "accepting user"):
             lifecycle.accept_record(self.root, task, "", "decision")
         self.write("BACKLOG.md", core.text(self.root, "BACKLOG.md").replace(
@@ -1532,7 +1533,7 @@ class MutationTests(Repository):
             lifecycle.accept_record(self.root, task, "user", "decision")
 
     def _to_acceptance(self, task):
-        for target in ("IN PROGRESS", "AWAITING USER ACCEPTANCE"):
+        for target in ("IN PROGRESS", "IN REVIEW", "IN TESTING", "AWAITING USER ACCEPTANCE"):
             lifecycle.transition_task(self.root, task, target,
                                       apply_token=lifecycle.transition_task(self.root, task, target)["preview_token"])
 
@@ -1609,7 +1610,7 @@ class MutationTests(Repository):
         config["role_execution"]["mode"] = "native_subagents"
         task = self.write_task_with_state("execution/active/EPIC-001-example/tasks/TASK-001.md", "TASK-001",
                                           "AWAITING USER ACCEPTANCE")
-        content = core.text(self.root, task).replace("changed_paths: []", "changed_paths: [src/a.py]")
+        content = core.text(self.root, task).replace("[service.txt]", "[src/a.py]")
         self.write(task, content)
         self.write("src/a.py", "print('a')\n")
         self.write("unrelated.txt", "user work\n")

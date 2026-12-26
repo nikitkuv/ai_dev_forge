@@ -101,3 +101,7 @@ versions:
   "4.19.0":
     notes:
       - Sync mutation roles and skills. Preserve mutation history. Before the next execution add test_mapping and scope.pilot_required to older plans and approve the revised selection. Use explicit null with no_coverage_reason for unavailable coverage.
+  "4.20.0":
+    notes:
+      - Sync skills and agents. Rebuild the disposable index on demand. Recheck incomplete evidence on open tasks before acceptance. Preserve closed history.
+      - OpenCode V1 remains supported. Select platforms.opencode.format v2 for native V2 agents. Inspect permissions after sync.

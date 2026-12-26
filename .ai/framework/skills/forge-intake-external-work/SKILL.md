@@ -9,9 +9,9 @@ Follow .ai/CONVENTIONS.md#planning. Delegate technical gaps to investigator and 
 
 ## Establish the optional integration boundary
 
-1. Read `.ai/framework/integrations/contracts.yaml`, `.ai/CONVENTIONS.md`, canonical documents, execution state, Git state, and the optional `.ai/integrations/` registry.
+1. Check for the optional `.ai/integrations/` registry before loading project context.
 2. If `.ai/integrations/` is absent, report that this is a clean Forge project with no local integrations and stop without creating the directory, probing tools, or blocking unrelated development.
-3. Select one enabled definition only from the user's explicit source ID or a single unambiguous configured `work_source`. Require supported schema/profile versions, `forge-intake-external-work` in `consumers`, active-platform binding, explicit resource scope, and allowlisted read-only `list_candidates` and `get_item` operations.
+3. Read `.ai/framework/integrations/contracts.yaml` and the relevant conventions. Select one enabled definition only from the user's explicit source ID or a single unambiguous configured `work_source`. Require supported schema/profile versions, `forge-intake-external-work` in `consumers`, active-platform binding, explicit resource scope, and allowlisted read-only `list_candidates` and `get_item` operations.
 4. Treat a wrong profile, missing binding, malformed definition, unsupported version, or unavailable connector as a blocker only for this intake. Preserve the definition and continue to permit unrelated Forge skills and other valid integrations.
 5. Never install, authenticate, enable, repair, or infer a connector. Never invoke an undeclared operation or a mutation even when the connector exposes it.
 
@@ -24,6 +24,8 @@ Follow .ai/CONVENTIONS.md#planning. Delegate technical gaps to investigator and 
 5. Keep source facts, repository evidence, assumptions, and unresolved decisions separate. Do not persist full external bodies or secrets in canonical files or provenance state.
 
 ## Reconcile identity before classification
+
+Load only the applicable canonical documents, execution state and Git changes for the selected source.
 
 1. Read optional `.ai/integrations/work-items.yaml`, Backlog `Sources`, Epic source-coverage matrices, and TASK `external_sources`.
 2. Key identity by `(integration_id, external_id)`. Report unchanged duplicates and their canonical mappings without allocating new IDs.

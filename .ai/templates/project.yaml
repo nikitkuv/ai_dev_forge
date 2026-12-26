@@ -1,7 +1,7 @@
 schema_version: 2
 framework:
   name: ai-dev-forge
-version: 4.19.0
+version: 4.20.0
 
 platforms:
   codex:
@@ -10,6 +10,7 @@ platforms:
     enabled: true
   opencode:
     enabled: true
+    format: v1  # Select v2 for native ordered permissions.
 
 # Required before research, planning or Task review. Bootstrap or migration must
 # replace null with one explicitly approved value: claude_with_codex,
@@ -44,6 +45,12 @@ models:
     # Optional per-agent overrides (model only, provider/model-id form):
     # agents:
     #   implementer: {model: provider/model-id}
+
+# Optional offline navigation. Only explicitly named docs/*.md files are added.
+navigation:
+  documents: []
+  aliases: {}  # e.g. {billing: [начисление, расчёт]}
+  forbidden_imports: []  # e.g. [{from: "src/domain/*", to: "src/ui/*"}]
 
 documentation_language: null
 framework_language: en

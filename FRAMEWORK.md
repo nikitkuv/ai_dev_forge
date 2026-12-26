@@ -85,7 +85,7 @@ project/
 
 ## Слой `.ai/`
 
-`.ai/` — копируемый framework bundle: `BOOTSTRAP.md`, шесть numbered workflows, `CONVENTIONS.md`, `framework/manifest.yaml`, `framework/contracts.yaml`, тринадцать нейтральных agent definitions, семнадцать portable skills, canonical и adapter templates.
+`.ai/` — копируемый framework bundle: `BOOTSTRAP.md`, шесть numbered workflows, `CONVENTIONS.md`, `framework/manifest.yaml`, `framework/contracts.yaml`, тринадцать нейтральных agent definitions, восемнадцать portable skills, canonical и adapter templates.
 
 Ownership: framework-owned release files; project-owned `.ai/project.yaml`, `.ai/framework.lock`, `.ai/custom/`, optional `investigations/`, `intents/`, `quality/mutation-testing/`, canonical и execution-файлы; generated adapters пересоздаются после collision preview.
 
@@ -101,13 +101,13 @@ EPIC-001  TASK-001  BUG-001  ADR-001  INV-0001  INT-0001  MUT-0001
 
 Следующий ID = максимальный существующий + 1. TASK numbering не начинается заново в каждом Epic. Для `BUG` и `EPIC` сканируются живой `BACKLOG.md` и архив вместе. Framework control layer — English; канонические документы — на языке пользователя.
 
-## Dual-platform generation
+## Генерация адаптеров
 
-| Codex | Claude Code |
-| --- | --- |
-| `AGENTS.md` | `CLAUDE.md` |
-| `.codex/agents/*.toml` | `.claude/agents/*.md` |
-| `.agents/skills/*/SKILL.md` | `.claude/skills/*/SKILL.md` |
+| Codex | Claude Code | OpenCode |
+| --- | --- | --- |
+| `AGENTS.md` | `CLAUDE.md` | `AGENTS.md` |
+| `.codex/agents/*.toml` | `.claude/agents/*.md` | `.opencode/agents/*.md` |
+| `.agents/skills/*/SKILL.md` | `.claude/skills/*/SKILL.md` | `.agents/skills/*/SKILL.md` |
 
 `AGENTS.md` — единственный полный root router (лимит 150 строк). `CLAUDE.md` содержит только `@AGENTS.md`. `.ai/project.yaml` хранит `role_execution.mode` и сопоставление tiers с моделями и effort.
 

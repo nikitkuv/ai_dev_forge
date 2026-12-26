@@ -13,6 +13,40 @@ python -m venv .forge-venv
 
 On POSIX use `.forge-venv/bin/python`. Commands below use `python` to mean that environment's interpreter. If Python/dependencies are absent, obtain installation authorization or use the manual workflows; Python is not required for native agent execution. Copying `.ai/` includes these tools. No global Forge installation is needed. Ignore `.ai/local/`, `.forge-venv/` and `__pycache__/` in the consuming project's Git configuration.
 
+## Workflow navigation
+
+Use `python .ai/tools/forge.py` from the project root. Each example below shows the remaining arguments. These commands do not grant permission, activate work or interpret natural-language intent.
+
+| Arguments | Result |
+| --- | --- |
+| `doctor` | Python, FTS5, Git, bootstrap files, adapter drift, declared permissions, expected OpenCode configuration and instruction sizes. Never starts a provider. |
+| `next --limit 8` | Scan the live inventory once. Summarize active work, the next task candidate, pending transactions, queued Epic candidates and blockers in roadmap order. Check totals for omitted rows. |
+| `context --task TASK-042 --stage start` | Stage-specific TASK sections with plan, Git and requirement pointers. Other stages are implementation, review, testing, acceptance and resume. |
+| `context --task TASK-042 --for reviewer --limit 6000` | Choose role sections for orchestrator, implementer, reviewer, tester or epic-planner. Supply the actual diff packet separately. |
+| `query FR-012 --also "rounding"` | Run two queries with shared filters and one content reconciliation. Limits apply per query. Counts as two questions and one CLI metrics event. |
+| `query FR-012 --kind SPEC,ARCH,ADR` | Find declarations and references. An exact SPEC declaration precedes mentions. Check document status and ambiguity in impact. |
+| `query "accrual" --expand` | Opt into project aliases, optional third Glossary column with comma-separated synonyms, and heuristic Cyrillic suffix removal followed by prefix matching. Literal matching remains the default. |
+| `section SPEC.md --line 52` | Read the exact heading and its own text up to the next heading. Use the #L line from the search pointer. Check the heading after edits and read children when relevant. |
+| `impact FR-012 --depth 3 --code` | Bidirectional reachability including import candidates. Default depth 2, limit 30. Each related node lists the first path found. |
+| `architecture` | Compare tracked import edges to optional project forbidden_imports globs. Examine errors and findings even on success. Advisory only. |
+
+Use `--offset` with the returned next_offset to page a stage packet. The limit covers section content in characters. Verify task and plan hashes match across calls. Read every required missing section and resolve inconsistencies before acting. A complete page does not certify scope or authorization.
+
+Project navigation settings in `.ai/project.yaml` are optional.
+
+```yaml
+navigation:
+  documents: [docs/billing.md]
+  aliases:
+    accrual: [начисление, начисления]
+  forbidden_imports:
+    - {from: "src/domain/*", to: "src/ui/*"}
+```
+
+Only opt in public-to-the-project Markdown under docs/. The disposable SQLite index stores document contents locally. Never include secrets. Search covers SPEC, ARCHITECTURE and explicit docs as separate own-text sections plus existing records. Query result #L fragments address sections. Backlog row fragments identify records. Cache changes rebuild automatically. A missing dependency, malformed input or incomplete index is not evidence that no dependencies exist.
+
+Impact edges include ID mentions outside fenced examples, code path candidates, declared Epic membership and optional tracked code. Code analysis inspects at most 2,000 tracked Python and JS/TS files up to 512,000 bytes each. Python definitions, direct call candidates and imports use AST, JS/TS relative imports use patterns. Add --history to link IDs in the last 50 non-merge commit subjects to matching paths. Commit associations and same-name calls are leads only. Verify dynamic imports, monorepo resolution, generated assets, untracked code, duplicate symbols and runtime contracts separately. Evidence can be historical, superseded or contradictory. A candidate link is never approval or test evidence.
+
 ## Context and sections
 
 ```text
@@ -25,9 +59,9 @@ python .ai/tools/forge.py section execution/active/EPIC-001-example/tasks/TASK-0
 
 For a known TASK, `--task` selects its metadata, goal, acceptance criteria, recorded gate and knowledge references, its plan and matching order/Backlog rows. Git reports changes to recorded implementation and canonical paths plus a count of other changes. Inspect `git status` when those paths may affect the assignment. Use `section` for additional evidence. Use `--include-completed` to include archived workspaces. Identity ambiguity and inventory errors are reported. A focused packet conveys no start or resume authorization.
 
-For work selection, ordinary `context` returns paginated inventory and Git status. Read all inventory pages and require the same inventory_fingerprint across them; restart inventory if files changed. Use Backlog priority/row order. Completed work is excluded unless `--include-completed` is supplied. Linked paths are rejected for manual inspection. Git status uses a per-command safe.directory for the explicitly selected root and disables fsmonitor.
+For work selection, prefer `next` and verify plan order. If a detailed inventory is necessary, ordinary `context` returns paginated inventory and Git status. Read all inventory pages and require the same inventory_fingerprint across them; restart inventory if files changed. Use Backlog priority/row order. Completed work is excluded unless `--include-completed` is supplied. Linked paths are rejected for manual inspection. Git status uses a per-command safe.directory for the explicitly selected root and disables fsmonitor.
 
-Section without `--heading` lists headings and line numbers. Selection matches exact ATX headings, includes nested headings and returns all duplicates. Fenced-code headings are ignored. `--offset`/`--limit` paginate characters; continue until `next_offset` is null, verifying source_sha256 remains unchanged. Missing sections fail explicitly. This is a source extractor, not a summary or full Markdown parser.
+Section without `--heading` or `--line` lists headings and line numbers. Selection matches exact ATX headings, includes nested headings and returns all duplicates. Fenced-code headings are ignored. `--offset`/`--limit` paginate characters; continue until `next_offset` is null, verifying source_sha256 remains unchanged. Missing sections fail explicitly. This is a source extractor, not a summary or full Markdown parser.
 
 ## Fingerprints
 
@@ -294,3 +328,13 @@ python .ai/tools/forge.py metrics
 `knowledge-check` is read-only and requires a canonical TASK/INV. It returns declared-input `unchanged`, `changed` or `unknown` verdicts, reasons, optional-field problems and additive correction pointers. It runs no stored commands. An unchanged verified finding is only a candidate: the orchestrator must assess evidence, assumptions and scope. Missing dependencies, unreadable sources and unobserved environment inputs remain unknown; unsupported findings are advisory and cannot become factual premises. See CONVENTIONS.md for `reusable_findings`, `knowledge_refs` and `correction_of` examples/ownership. Source identity survives Epic directory moves.
 
 Search defaults to literal all-term matching; `--match any` uses literal OR. Filters and exact BM25 ordering apply before limits. No embeddings or semantic recall are implied. CLI query attempts best-effort record isolated `search_query` events under `.ai/local/metrics/search/` with timestamp, known workflow ID (or unknown), matching mode, duration, known result count and success/error. No query text, source content, snippets, prompts or raw exceptions are stored. A telemetry failure warns on stderr and preserves the query outcome. `metrics.search` aggregates separately from role/task metrics, reporting unknown counts and zero-result rates. Manual searches and direct library calls are not measured; invocation counts do not establish reads, reuse or task quality. The index and metrics are disposable caches, never lifecycle evidence.
+
+## Delivery checks and usage in 4.20
+
+Complete the Review Packet before entering review. Changed paths must be partitioned into production and supporting paths. Check outside_packet against the approved scope without staging unrelated work. Standard delivery requires fresh CLEAN review before testing. Before acceptance, standard requires fresh passing tests or `PASSED WITH ACCEPTED EXCEPTIONS` with a `testing.exception` mapping containing scope, risk and decision_ref. Only an expressly accepted, objectively unavailable check qualifies. Never relabel a failed test. Fast requires a current PASSED and eligibility_revalidated true. A changed implementation invalidates the corresponding evidence. Rerun missing legacy evidence on open work. Never backfill completed history. User acceptance and independent protocol checks remain required.
+
+Checks expose diagnostics, including early errors, warnings and recognized empty runs. A recognized zero-test execution fails the check report even with exit code zero. Read the bounded local log on failure, material warning, ambiguous or incomplete output. Do not retry the same failure without a new hypothesis or changed inputs.
+
+Use `role --compact` for answer-only provider output with bounded stderr, plus the usual orchestrator, role, assignment file and applicable TASK. Use `--planner-mode roadmap|decompose|detail|replan` for epic-planner assignments. Detail embeds the linked instructions. Native roles load them directly. Codex requires JSONL events from exec. Claude usage includes separate cache reads and writes where available. Do not add cached tokens twice or infer missing costs. Pre-task role events use unassigned. Optional metrics-record fields include provider, route, effort, run_id, parent_id, operation_id, retry_reason, cache_write_tokens, cost_usd, reads, repeated_reads, used_sources and rejected_sources. Record leaf operations only. Repeating an operation_id deduplicates its contribution. Use opaque IDs and counts only.
+
+`evaluate` prints twelve cases and a blank trial. `evaluate .ai/local/trials.json` compares a JSON array with one row per independently graded fresh session, including failures and retries in the totals. Use the same input revision and repeat number for paired variants. Vary one factor, record failures and critical violations separately, and cite evidence without secrets. Unsupported metrics stay null. Only paired, completely priced variants without failures qualify for cost comparison. This never changes models or triggers paid calls.

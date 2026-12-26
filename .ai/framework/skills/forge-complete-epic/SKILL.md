@@ -13,6 +13,8 @@ Use Python fingerprints and `checks` with `stage: epic` to execute the approved 
 
 ## Enter Epic Validation
 
+Follow the approved quality profile. Exercise a critical user journey in an isolated app instance for UI changes, a consumer contract for API changes, and unit, reproducibility and leakage invariants for data or ML changes when applicable. Use recorded commands and safe fixtures only. Capture the minimal reproducer and observable outcome. Resolve unavailable capabilities under existing gates. Review configured `architecture` findings and check runtime dependencies manually.
+
 When the Epic plan records `git_branch`, validate and complete the Epic on that branch.
 
 1. Verify every planned TASK is `DONE`; every accepted implementation has current track-specific evidence (fast orchestrator assurance or standard structured review plus selected Task testing); requirement coverage is complete; any work-source coverage matrix has no unexplained gaps or contradictory reverse mappings; the approved Epic Verification Plan contains evidenced commands or explicit blockers; and the approved Epic Fuzzing Plan contains a valid applicability assessment and required evidence.
@@ -32,6 +34,8 @@ When the Epic plan records `git_branch`, validate and complete the Epic on that 
 Any implementation change invalidates prior track-specific Task assurance evidence where affected, the entire Epic Validation result, and prior fuzzing evidence. The Epic cannot enter `FUZZING` without current passing Epic Validation evidence.
 
 ## Enter fuzzing
+
+Link applicable properties to the protected requirement or invariant. Preserve the seed, bounded reproduction command and minimal failing example for meaningful failures.
 
 1. Confirm the Epic is `FUZZING` and the current aggregate fingerprint exactly matches passing Epic Validation evidence.
 2. Read the approved Epic Fuzzing Plan and final `Fuzzing impact` plus `Task fuzz smoke` evidence from every TASK.

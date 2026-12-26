@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import os
 from pathlib import Path
 import shutil
@@ -103,6 +104,19 @@ def run(argv, cwd, timeout=60, input_text=None, env=None, max_bytes=8 * 1024 * 1
                 "stderr": stderr[:max_bytes].decode("utf-8", "replace").replace("\r\n", "\n")}
 
 
+def diagnostics(result):
+    """Bounded diagnostic hints. Exit codes and intact logs remain authoritative."""
+    lines = (result["stdout"] + "\n" + result["stderr"]).splitlines()
+    pattern = re.compile(r"AssertionError|Traceback|(?:^|\s)(?:FAILED|FAIL|ERROR|E\s{2,})\b|:\d+:\d+:|^✖", re.I)
+    hits = list(dict.fromkeys(line.strip()[:300] for line in lines if pattern.search(line)))
+    summaries = [line.strip()[:240] for line in lines if re.search(
+        r"Ran \d+ tests?|\d+ (?:failed|passed|skipped)|^ℹ (?:tests|pass|fail|skipped)|no tests ran", line, re.I)]
+    warnings = [line.strip()[:240] for line in lines if re.search(r"\bwarn(?:ing)?s?\b", line, re.I)]
+    return dict(first_errors=hits[:3], summaries=summaries[-5:], warnings=warnings[:2],
+                zero_tests=any(re.search(r"\bRan 0 tests?|no tests ran|ℹ tests 0\b", line, re.I)
+                               for line in summaries))
+
+
 def checks(root, packet, execute=False, reuse=False):
     if not execute:
         raise ForgeError("Use --execute only for commands already authorized in the Verification Plan")
@@ -153,12 +167,14 @@ def checks(root, packet, execute=False, reuse=False):
                         "exit_code": result["exit_code"], "failure": result["failure"],
                         "duration_seconds": result["duration_seconds"], "log": log_path.relative_to(root).as_posix(),
                         "log_sha256": digest(log_path.read_bytes()),
-                        "warning_tail": result["stderr"][-1500:] or None,
-                        "output_tail": (result["stderr"] + result["stdout"])[-3000:] if result["exit_code"] else None})
+                        "diagnostics": diagnostics(result),
+                        "warning_tail": result["stderr"][-500:] or None,
+                        "output_tail": (result["stderr"] + result["stdout"])[-800:] if result["exit_code"] else None})
         if result["exit_code"]:
             break  # no retry-until-green and no model invocation to interpret success
     after = snapshot(root, scope)
     report = {"key": key, "passed": len(results) == len(commands) and all(r["exit_code"] == 0 for r in results)
+              and not any(r["diagnostics"]["zero_tests"] for r in results)
               and before["fingerprint"] == after["fingerprint"], "reused": False,
               "fingerprint": before["fingerprint"], "inputs_changed": before["fingerprint"] != after["fingerprint"],
               "results": results, "unrun": len(commands) - len(results)}
@@ -201,7 +217,7 @@ def checks_new(root, output, stage, inputs, check_id, argv, timeout=60, cacheabl
     return {"written": path.relative_to(Path(root).resolve()).as_posix(), "checks": len(packet["checks"])}
 
 
-def compose_role_prompt(root, role_name, assignment_path):
+def compose_role_prompt(root, role_name, assignment_path, planner_mode=None):
     """Concatenate the neutral role contract and the assignment into one transient
     prompt file inside the project. The orchestrator never reads the contract."""
     contract_path = f".ai/framework/agents/{role_name}.yaml"
@@ -211,6 +227,12 @@ def compose_role_prompt(root, role_name, assignment_path):
     instructions = agent.get("instructions")
     if not isinstance(instructions, str) or not instructions.strip():
         raise ForgeError(f"Role contract lacks instructions: {contract_path}")
+    if planner_mode:
+        if role_name != "epic-planner" or planner_mode not in ("roadmap", "decompose", "replan", "detail"):
+            raise ForgeError("Expected an epic-planner mode")
+        instructions += "\nMode: " + planner_mode
+        if planner_mode == "detail":
+            instructions += "\n" + text(root, ".ai/framework/skills/forge-prepare-epic/references/planner-detail.md")
     assignment = text(root, assignment_path)
     if not assignment.strip():
         raise ForgeError("Empty assignment")
@@ -222,12 +244,17 @@ def compose_role_prompt(root, role_name, assignment_path):
 
 
 def metrics_record(root, event):
-    allowed = {"task", "track", "stage", "model", "duration_seconds", "input_tokens", "output_tokens",
+    labels = {"provider", "route", "effort", "run_id", "parent_id", "operation_id", "retry_reason"}
+    counts = {"cache_write_tokens", "cost_usd", "reads", "repeated_reads", "used_sources", "rejected_sources"}
+    allowed = labels | counts | {"task", "track", "stage", "model", "duration_seconds", "input_tokens", "output_tokens",
                "cached_input_tokens", "reused_checks", "review_iterations", "escalation_reason", "post_acceptance_fix",
                "waiting_seconds", "first_pass", "role_calls"}
-    if set(event) - allowed or event.get("track") not in ("fast", "standard"):
+    if set(event) - allowed or event.get("track") not in ("fast", "standard", "unassigned"):
         raise ForgeError("Unknown metrics fields or invalid track")
-    for key in ("duration_seconds", "input_tokens", "output_tokens", "cached_input_tokens", "reused_checks", "review_iterations",
+    for key in labels:
+        if key in event and (not isinstance(event[key], str) or not re.fullmatch(r"[\w./:-]{1,128}", event[key])):
+            raise ForgeError(f"Expected a compact identifier for {key}")
+    for key in (*counts, "duration_seconds", "input_tokens", "output_tokens", "cached_input_tokens", "reused_checks", "review_iterations",
                 "waiting_seconds", "role_calls"):
         value = event.get(key)
         if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0):
@@ -254,7 +281,8 @@ def search_metrics_record(root, *, workflow, match, duration_seconds, result_cou
 
 
 def metrics(root):
-    groups, searches = {}, {}
+    groups, searches, breakdown, operations = {}, {}, {}, set()
+    duplicates = 0
     paths = list(within(root, ".ai/local/metrics").glob("*.json"))
     paths.extend(within(root, ".ai/local/metrics/search").glob("*.json"))
     for path in sorted(paths):
@@ -270,7 +298,21 @@ def metrics(root):
             entry["duration_seconds"] += event.get("duration_seconds") or 0
             entry["zero_result_rate"] = entry["zero_results"] / entry["successes"] if entry["successes"] else None
             continue
+        operation = event.get("operation_id")
+        if operation and operation in operations:
+            duplicates += 1
+            continue
+        if operation:
+            operations.add(operation)
         key = event["track"] + ":" + str(event.get("stage", "unknown"))
+        label = "|".join(str(event.get(k, "?")) for k in ("task", "stage", "provider", "route", "model", "effort"))
+        bucket = breakdown.setdefault(label, {"events": 0, "observed": {}, "totals": {}})
+        bucket["events"] += 1
+        for field in ("input_tokens", "output_tokens", "cached_input_tokens", "cache_write_tokens",
+                      "duration_seconds", "cost_usd", "reads", "repeated_reads", "used_sources", "rejected_sources"):
+            if event.get(field) is not None:
+                bucket["totals"][field] = bucket["totals"].get(field, 0) + event[field]
+                bucket["observed"][field] = bucket["observed"].get(field, 0) + 1
         group = groups.setdefault(key, {"events": 0, "known_input_tokens": 0, "known_output_tokens": 0,
                                         "events_missing_usage": 0, "duration_seconds": 0})
         group["events"] += 1
@@ -297,7 +339,8 @@ def metrics(root):
         if event.get("escalation_reason"):
             reason = event["escalation_reason"]
             reasons[reason] = reasons.get(reason, 0) + 1
-    return {"groups": groups, "search": searches,
+    return {"groups": groups, "search": searches, "by_task_stage_provider_route_model_effort": breakdown,
+            "duplicate_operations_skipped": duplicates,
             "search_coverage": "CLI query invocations only; not proof of reads, useful reuse or task success. Manual/library search is unmeasured.",
             "note": "Observed usage only; missing usage is unknown, not zero cost. Compare similar tasks."}
 
@@ -312,13 +355,26 @@ def record_observation(root, task, operation, result):
     else:
         event.update(stage=result["role"], model=result["model"], role_calls=1,
                      duration_seconds=result.get("duration_seconds"))
+        event.update(operation_id=uuid.uuid4().hex)
+        for key in ("provider", "route", "effort"):
+            if result.get(key):
+                event[key] = result[key]
+        if result.get("provider") == "codex":
+            event.update(result.get("usage", {}))
         if result.get("provider") == "claude":
             try:
-                usage = json.loads(result.get("stdout", "")).get("usage", {})
+                envelope = json.loads(result.get("stdout", ""))
+                usage = envelope.get("usage", {})
+                cost = envelope.get("total_cost_usd")
+                if type(cost) in (float, int) and math.isfinite(cost) and cost >= 0:
+                    event["cost_usd"] = cost
                 for name in ("input_tokens", "output_tokens"):
                     value = usage.get(name)
                     if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
                         event[name] = value
+                written = usage.get("cache_creation_input_tokens")
+                if type(written) is int and written >= 0:
+                    event["cache_write_tokens"] = written
                 cached = usage.get("cache_read_input_tokens")
                 if isinstance(cached, int) and not isinstance(cached, bool) and cached >= 0:
                     event["cached_input_tokens"] = cached
@@ -329,6 +385,31 @@ def record_observation(root, task, operation, result):
     except (OSError, ForgeError) as exc:
         # An optional telemetry failure must not hide successful verification/role output.
         result["metrics_warning"] = str(exc)
+
+
+def codex_events(stream):
+    """Keep the final answer and measured turn counters, never expose tool traces."""
+    answer, turns = "", []
+    for line in stream.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            raise ForgeError("Malformed Codex event stream") from None
+        if not isinstance(event, dict) or event.get("type") in ("error", "turn.failed"):
+            raise ForgeError("Codex event stream failed")
+        if event.get("type") == "item.completed":
+            item = event.get("item")
+            if isinstance(item, dict) and item.get("type") == "agent_message":
+                answer = item.get("text")
+        if event.get("type") == "turn.completed":
+            usage = event.get("usage")
+            turns.append(usage if isinstance(usage, dict) else {})
+    if not turns or not isinstance(answer, str) or not answer.strip():
+        raise ForgeError("Incomplete Codex role result")
+    totals = {key: sum(t[key] for t in turns)
+              for key in ("input_tokens", "output_tokens", "cached_input_tokens")
+              if all(type(t.get(key)) is int and t[key] >= 0 for t in turns)}
+    return answer, totals
 
 
 def role(root, provider, role_name, prompt, model, effort, timeout=900, preflight_only=False):
@@ -367,7 +448,7 @@ def role(root, provider, role_name, prompt, model, effort, timeout=900, prefligh
     if not prompt.strip():
         raise ForgeError("Empty assignment")
     if provider == "codex":
-        args = ["exec", "--ephemeral", "--sandbox", "read-only", "--model", model, "--config",
+        args = ["exec", "--json", "--ephemeral", "--sandbox", "read-only", "--model", model, "--config",
                 f"model_reasoning_effort='{effort}'", "--color", "never", "-"]
     else:
         args = ["-p", "--output-format", "json", "--model", model, "--effort", effort, "--permission-mode", "plan",
@@ -375,6 +456,11 @@ def role(root, provider, role_name, prompt, model, effort, timeout=900, prefligh
                 "Edit,Write,NotebookEdit,Agent,Task,TeamCreate,TeamDelete,SendMessage,WebFetch,WebSearch,Chrome,mcp__*"]
     result = run([command] + args, root, timeout, input_text=prompt, env=env)
     valid = bool(result["stdout"].strip()) and result["exit_code"] == 0
+    if provider == "codex":
+        stream = result.pop("stdout")
+        result["stdout"] = ""
+        if valid:
+            result["stdout"], result["usage"] = codex_events(stream)
     if provider == "claude" and valid:
         try:
             parsed = json.loads(result["stdout"])

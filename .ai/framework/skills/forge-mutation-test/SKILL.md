@@ -43,6 +43,8 @@ Here stopping ends this run's analysis stage. Continue other already authorized 
 
 ## Invoke strong analysis only when authorized and useful
 
+Prioritize surviving candidates tied to critical invariants or weakly tested boundaries. Distinguish equivalent behavior, missing coverage and unavailable evidence. Preserve unknown coverage and report confirmed gaps per measured compute time only when both values are known.
+
 For immediate analysis, continue only when the user explicitly authorized it and current normalized results contain surviving, no-coverage, or explicitly configured candidates. Skip the analyzer and record `skipped_no_candidates` when all mutants are killed or no configured candidate exists. Also skip it after baseline failure, SETUP REQUIRED, cancellation, unusable or stale artifacts, or zero analysis budget.
 
 For deferred analysis, read the requested existing run, verify its fingerprint and retained normalized artifact checksum against current scope, and never repeat the mutation campaign merely to analyze current artifacts. If evidence is stale or missing, record `stale` or `blocked`; do not invoke the analyzer. Route a fresh run through existing campaign refresh/verification authority when it covers the exact scope and remaining budget; otherwise ask whether the user wants a new run.

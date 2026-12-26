@@ -78,6 +78,8 @@ Use this matrix only for configured `work_source` integrations. For an Epic with
 
 ## Quality Profiles and Risk Strategy
 
+For applicable runnable surfaces, record the isolated start command, fixture, health check, expected user-visible result, safe diagnostic source and teardown. Cite the approved profile and existing configuration. Identify any missing capability.
+
 - **Selected profiles:** <One or more of backend, frontend, ml, data_pipeline, infrastructure, library_cli.>
 - **Critical user or system paths:** <Paths that require Epic-level integration or end-to-end evidence.>
 - **Cross-cutting risk flags:** <Public contract, authorization, persistence, migration, concurrency, shared core, dependency/build, data/ML, operations, or other risks.>

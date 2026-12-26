@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile, readdir } from "node:fs/promises";
 
-const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
+import { readContract as read } from "./read-contract.mjs";
 
 const declaredIds = (manifest) => {
   const match = manifest.match(/subagents: \[([^\]]+)\]/);

@@ -200,6 +200,8 @@ def render(bundle_root, root, config=None, overlay=None):
             raise ForgeError(f"Explicit platform enabled flag required: {name}")
         if name != "opencode" and not platforms[name]["enabled"]:
             raise ForgeError("Codex and Claude must remain enabled")
+    if platforms["opencode"].get("format", "v1") not in ("v1", "v2"):
+        raise ForgeError("platforms.opencode.format must be v1 or v2")
     for legacy in ("codex-router", "claude-router"):
         if within(root, f".ai/custom/{legacy}.md").exists():
             raise ForgeError("Reconcile legacy overlays into router-shared.md first")

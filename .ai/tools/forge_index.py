@@ -7,6 +7,7 @@ bodies. Standard library only; no model calls, no network, no embeddings."""
 from __future__ import annotations
 
 from contextlib import contextmanager
+from forge_graph import ROOT_DOCS, document_records, expanded_expression, extra_docs, links
 import os
 from pathlib import Path
 import sqlite3
@@ -15,7 +16,7 @@ from forge_core import (ARCHIVE_PATH, ForgeError, archive_records, backlog_rows,
                         digest, frontmatter, within)
 
 INDEX_PATH = ".ai/local/index.db"
-SCHEMA_VERSION = 3  # Cache the digest of the exact source bytes used to generate each record.
+SCHEMA_VERSION = 4  # Includes section records and derived navigation edges.
 INVENTORY_ROOTS = ["execution/planned", "execution/active", "execution/paused", "execution/completed",
                    "investigations", "intents"]
 KIND_BY_TYPE = {"task": "TASK", "investigation": "INV", "intent": "INT", "epic_plan": "PLAN"}
@@ -44,6 +45,9 @@ def _open(root):
             area TEXT, status TEXT, outcome TEXT, created_at TEXT, updated_at TEXT,
             epic_id TEXT, refs TEXT, source_sha256 TEXT NOT NULL, sha256 TEXT NOT NULL, fts_rowid INTEGER NOT NULL)""")
         conn.execute("CREATE INDEX IF NOT EXISTS records_kind ON records(kind)")
+        conn.execute("""CREATE TABLE IF NOT EXISTS links(
+                     path TEXT, source TEXT, target TEXT, relation TEXT,
+                     PRIMARY KEY(path, target, relation))""")
         try:
             conn.execute("CREATE VIRTUAL TABLE IF NOT EXISTS records_fts USING fts5(text, id UNINDEXED)")
         except sqlite3.OperationalError as exc:
@@ -83,7 +87,11 @@ def _record(path, ident, kind, body, subject=None, area=None, status=None, outco
 
 
 def _frontmatter_record(path, content):
-    meta = frontmatter(content)
+    if path.startswith("decisions/") and not content.startswith(("---\n", "---\r\n")):
+        from forge_records import target_identity
+        meta = {"id": target_identity(path)}
+    else:
+        meta = frontmatter(content)
     document = meta.get("document_type")
     kind = KIND_BY_TYPE.get(document)
     if kind is None:
@@ -147,11 +155,18 @@ def _discover(root):
             continue
         except (OSError, ForgeError) as exc:
             errors.append(f"{directory}: {exc}")
-    for name in ("BACKLOG.md", ARCHIVE_PATH):
+    try:
+        extra = set(extra_docs(root))
+    except (ForgeError, OSError, UnicodeError) as exc:
+        errors.append(str(exc))
+        extra = set()
+    for name in ("BACKLOG.md", ARCHIVE_PATH, *ROOT_DOCS, *sorted(extra)):
         try:
             within(root, name).stat()
             found.append(name)
         except FileNotFoundError:
+            if name in extra:
+                errors.append(f"Missing configured document: {name}")
             continue
         except (OSError, ForgeError) as exc:
             errors.append(f"{name}: {exc}")
@@ -167,12 +182,14 @@ def _plan(root, conn):
             data = within(root, source).read_bytes()
             source_sha = digest(data)
             backlog = source in ("BACKLOG.md", ARCHIVE_PATH)
-            paths = [p for p in cached if p.startswith(source + "#")] if backlog else [source]
+            doc = source in ROOT_DOCS or source.startswith("docs/")
+            paths = [p for p in cached if p.startswith(source + "#")] if backlog or doc else [source]
             if paths and all(cached.get(p) == source_sha for p in paths):
                 unchanged.update(paths)
                 continue
             content = data.decode("utf-8-sig")
-            records = (_backlog_records(root, source, content) if backlog else
+            records = (document_records(source, content, _record) if doc else
+                       _backlog_records(root, source, content) if backlog else
                        {source: _frontmatter_record(source, content)})
             for record in records.values():
                 record["source_sha256"] = source_sha
@@ -184,12 +201,16 @@ def _plan(root, conn):
 
 
 def _write(conn, fresh, removed):
+    for path in set(removed) | set(fresh):
+        conn.execute("DELETE FROM links WHERE path = ?", (path,))
     for path in removed:
         row = conn.execute("SELECT fts_rowid FROM records WHERE path = ?", (path,)).fetchone()
         if row:
             conn.execute("DELETE FROM records_fts WHERE rowid = ?", (row[0],))
         conn.execute("DELETE FROM records WHERE path = ?", (path,))
     for record in fresh.values():
+        conn.executemany("INSERT INTO links VALUES(?,?,?,?)",
+                         [(record["path"], record["id"], target, kind) for target, kind in links(record)])
         conn.execute("""INSERT OR REPLACE INTO records(path, id, kind, subject, area, status, outcome,
                         created_at, updated_at, epic_id, refs, source_sha256, sha256, fts_rowid)
                         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
@@ -262,36 +283,59 @@ def _match_expression(query_text, match="all"):
     return (" AND " if match == "all" else " OR ").join(f'"{token}"' for token in tokens)
 
 
-def query(root, query_text, kinds=None, area=None, since=None, limit=20, match="all"):
+def query(root, query_text, kinds=None, area=None, since=None, limit=20, match="all", expand=False):
     """Ranked pointers into canonical files; never bodies, never a judgment."""
     if kinds is not None and not kinds:
         raise ForgeError("Empty --kind filter")
     if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
         raise ForgeError("Query limit must be positive")
     expression = _match_expression(query_text, match)
+    if expand:
+        expression = expanded_expression(root, query_text, match)
     with _reconciled(root) as (conn, freshness):
-        filters, parameters = ["records_fts MATCH ?"], [expression]
-        if kinds is not None:
-            filters.append("r.kind IN (" + ",".join("?" for _ in kinds) + ")")
-            parameters.extend(kinds)
-        if area is not None:
-            filters.append("coalesce(r.area, '') = ?")
-            parameters.append(area)
-        if since is not None:
-            filters.append("coalesce(nullif(r.created_at, ''), r.updated_at) >= ?")
-            parameters.append(since)
-        rows = conn.execute("""SELECT r.id, r.kind, r.path, bm25(records_fts), r.subject, r.status,
-            r.outcome, snippet(records_fts, 0, '', '', '…', 16)
-            FROM records_fts JOIN records r ON r.fts_rowid = records_fts.rowid WHERE """
-            + " AND ".join(filters) + " ORDER BY bm25(records_fts), r.id, r.path LIMIT ?",
-            [*parameters, limit]).fetchall()
-        results = [dict(zip(("id", "kind", "path", "score", "subject", "status", "outcome", "snippet"), row)) for row in rows]
-        return {"query": query_text, "filters": {"kind": kinds, "area": area, "since": since},
-                "match": match, "freshness": freshness, "results": results, "returned": len(results),
-                "note": "Ranked pointers only; read the canonical file before relying on any record"}
+        return _rank(conn, freshness, query_text, expression, kinds, area, since, limit, match, expand)
 
 
-def query_observed(root, query_text, kinds=None, area=None, since=None, limit=20, match="all", workflow=None):
+def query_pair(root, first, second, kinds=None, area=None, since=None, limit=20, match="all", expand=False):
+    """Two distinct questions, one corpus reconciliation, one CLI observation."""
+    if kinds == [] or type(limit) is not int or limit < 1:
+        raise ForgeError("Expected valid kinds and positive result limit")
+    expressions = [_match_expression(term, match) for term in (first, second)]
+    if expand:
+        expressions = [expanded_expression(root, term, match) for term in (first, second)]
+    with _reconciled(root) as (conn, freshness):
+        answers = [_rank(conn, freshness, term, expr, kinds, area, since, limit, match, expand)
+                   for term, expr in zip((first, second), expressions)]
+    return dict(freshness=freshness, returned=sum(a["returned"] for a in answers),
+                answers=[{"query": a["query"], "results": a["results"]} for a in answers],
+                note=answers[0]["note"])
+
+
+def _rank(conn, freshness, query_text, expression, kinds, area, since, limit, match, expand):
+    filters, parameters = ["records_fts MATCH ?"], [expression]
+    if kinds is not None:
+        filters.append("r.kind IN (" + ",".join("?" for _ in kinds) + ")")
+        parameters.extend(kinds)
+    if area is not None:
+        filters.append("coalesce(r.area, '') = ?")
+        parameters.append(area)
+    if since is not None:
+        filters.append("coalesce(nullif(r.created_at, ''), r.updated_at) >= ?")
+        parameters.append(since)
+    rows = conn.execute("""SELECT r.id, r.kind, r.path, bm25(records_fts), r.subject, r.status,
+        r.outcome, snippet(records_fts, 0, '', '', '…', 16)
+        FROM records_fts JOIN records r ON r.fts_rowid = records_fts.rowid WHERE """
+        + " AND ".join(filters) + """ ORDER BY
+            CASE WHEN r.id = ? AND r.kind = 'SPEC' THEN 0 ELSE 1 END,
+            bm25(records_fts), r.id, r.path LIMIT ?""",
+        [*parameters, query_text.strip().upper(), limit]).fetchall()
+    results = [dict(zip(("id", "kind", "path", "score", "subject", "status", "outcome", "snippet"), row)) for row in rows]
+    return {"query": query_text, "filters": {"kind": kinds, "area": area, "since": since},
+            "match": match, "expanded": expand, "freshness": freshness, "results": results, "returned": len(results),
+            "note": "Ranked pointers only; read the canonical file before relying on any record"}
+
+
+def query_observed(root, query_text, kinds=None, area=None, since=None, limit=20, match="all", workflow=None, expand=False, also=None):
     """CLI-only measurement. Query text and exception messages never enter telemetry."""
     import sys
     import time
@@ -303,7 +347,8 @@ def query_observed(root, query_text, kinds=None, area=None, since=None, limit=20
             if workflow not in load_yaml(root, ".ai/framework/manifest.yaml").get("skills", []):
                 raise ForgeError("Unknown search workflow")
             label = workflow
-        result = query(root, query_text, kinds, area, since, limit, match)
+        result = (query(root, query_text, kinds, area, since, limit, match, expand) if also is None else
+                  query_pair(root, query_text, also, kinds, area, since, limit, match, expand))
         if result["freshness"]["status"] == "current":
             count, outcome = result["returned"], "success"
         return result

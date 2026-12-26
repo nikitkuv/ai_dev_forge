@@ -261,3 +261,29 @@ models:
 В `claude_with_codex` внешний reviewer использует ту же пару модели и reasoning, что и Codex reviewer. Для её изменения достаточно `models.codex.agents.reviewer`. Остальные внешние роли также используют настройки соответствующего агента провайдера.
 
 После обновления bundle выполните `forge-migrate-framework`. После изменения моделей запустите `forge-sync-adapters` и сверьте `MODELS.md`. Синхронизация обновляет и настройки в Node.js-лаунчерах.
+
+## Forge 4.20
+
+Работайте в целевом проекте после обновления и синхронизации адаптеров. Начните с проверки установки и очереди.
+
+```text
+python .ai/tools/forge.py doctor
+python .ai/tools/forge.py next
+python .ai/tools/forge.py context --task TASK-042 --stage resume
+python .ai/tools/forge.py context --task TASK-042 --for reviewer
+```
+
+Указатель `next_task` требует сверки с планом, ограничениями пользователя и текущим состоянием. При наличии `next_offset` запросите следующую часть через `--offset`. До работы с исполнителем проверьте отсутствующие разделы и связанные контракты.
+
+Для анализа влияния начните с ID требования или поиска по словам.
+
+```text
+python .ai/tools/forge.py query "начисление" --expand
+python .ai/tools/forge.py impact FR-012 --depth 3 --code
+python .ai/tools/forge.py section SPEC.md --line 52
+python .ai/tools/forge.py architecture
+```
+
+Подставьте фактический номер строки из выдачи. Граф показывает кандидатов для проверки и источник связи. Перепроверьте вывод по коду и действующим документам. Настройки словаря, дополнительных документов и правил импортов приведены в [справке CLI](.ai/tools/USAGE.md#workflow-navigation).
+
+Для сравнения моделей выполните `python .ai/tools/forge.py evaluate`. Команда выдаст задания и образец записи. Измерения из независимых сеансов можно сравнить через `evaluate .ai/local/trials.json`. Автоматического запуска моделей и смены провайдера нет.
