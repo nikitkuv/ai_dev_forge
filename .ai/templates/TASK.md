@@ -167,7 +167,8 @@ testing:
   revision:
   implementation_fingerprint:
   production_fingerprint:
-  outcome:
+  outcome:  # PASSED or PASSED WITH ACCEPTED EXCEPTIONS
+  exception:  # Only for approved exceptions. Record scope, risk, decision_ref.
   completed_at:
 fast_assurance:
   revision:

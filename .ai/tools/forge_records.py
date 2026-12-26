@@ -17,7 +17,7 @@ def metadata(content):
     return frontmatter(content) if content.startswith("---\n") or content.startswith("---\r\n") else {}
 
 
-def link_matches(content):
+def unfenced(content):
     """Ignore fenced examples when inspecting live Markdown navigation."""
     masked, fence = [], None
     for line in content.splitlines(keepends=True):
@@ -31,7 +31,11 @@ def link_matches(content):
             masked.append(" " * len(line))
         else:
             masked.append(line)
-    return LINK.finditer("".join(masked))
+    return "".join(masked)
+
+
+def link_matches(content):
+    return LINK.finditer(unfenced(content))
 
 
 def rewrite_links(content, replace):
@@ -197,6 +201,16 @@ def identity_check(root):
                     actual = target_identity(target)
                     if label and actual and label[1] != actual:
                         report("link_id_mismatch", path, "markdown_link", label[1], actual)
+    from forge_graph import REQUIREMENT
+    from forge_core import sections
+    owners = {}
+    for entry in sections(contents.get("SPEC.md", "")):
+        match = re.match(rf"^({REQUIREMENT})\b", entry["heading"])
+        if match:
+            owners.setdefault(match[1], []).append(entry["line"])
+    for ident, lines in owners.items():
+        if len(lines) > 1:
+            advisory.append({"code": "duplicate_requirement", "id": ident, "path": "SPEC.md", "lines": lines})
     from forge_knowledge import knowledge_advisories
     advisory.extend(knowledge_advisories(contents, declarations))
     return {"passed": not findings and not errors, "findings": findings, "errors": errors,

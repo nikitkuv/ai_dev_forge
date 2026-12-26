@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFile } from "node:fs/promises";
-
-const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
+import { readContract as read } from "./read-contract.mjs";
 
 test("TASK definitions carry a Contract Sketch beside Affected Surface and Risk", async () => {
   const [task, contracts, prepare, planner] = await Promise.all([

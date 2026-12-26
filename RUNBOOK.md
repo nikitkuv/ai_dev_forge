@@ -261,3 +261,46 @@ models:
 В `claude_with_codex` внешний reviewer использует ту же пару модели и reasoning, что и Codex reviewer. Для её изменения достаточно `models.codex.agents.reviewer`. Остальные внешние роли также используют настройки соответствующего агента провайдера.
 
 После обновления bundle выполните `forge-migrate-framework`. После изменения моделей запустите `forge-sync-adapters` и сверьте `MODELS.md`. Синхронизация обновляет и настройки в Node.js-лаунчерах.
+
+## Forge 4.20
+
+Работайте в целевом проекте после обновления и синхронизации адаптеров. Начните с проверки установки и очереди.
+
+```text
+python .ai/tools/forge.py doctor
+python .ai/tools/forge.py next
+python .ai/tools/forge.py context --task TASK-042 --stage resume
+python .ai/tools/forge.py context --task TASK-042 --for reviewer
+```
+
+Указатель `next_task` требует сверки с планом, ограничениями пользователя и текущим состоянием. При наличии `next_offset` запросите следующую часть через `--offset`. До работы с исполнителем проверьте отсутствующие разделы и связанные контракты.
+
+Для анализа влияния начните с ID требования или поиска по словам.
+
+```text
+python .ai/tools/forge.py query "начисление" --expand
+python .ai/tools/forge.py impact FR-012 --depth 3 --code
+python .ai/tools/forge.py section SPEC.md --line 52
+python .ai/tools/forge.py architecture
+```
+
+Подставьте фактический номер строки из выдачи. Граф показывает кандидатов для проверки и источник связи. Перепроверьте вывод по коду и действующим документам. Настройки словаря, дополнительных документов и правил импортов приведены в [справке CLI](.ai/tools/USAGE.md#workflow-navigation).
+
+Для сравнения моделей выполните `python .ai/tools/forge.py evaluate`. Команда выдаст задания и образец записи. Измерения из независимых сеансов можно сравнить через `evaluate .ai/local/trials.json`. Автоматического запуска моделей и смены провайдера нет.
+
+<a id="forge-421"></a>
+## Граф вызовов и проверка изменений
+
+В `context --task TASK-015 --for reviewer` первая страница содержит `navigation` с указателями на код, тесты и документы. Посмотрите причины связей через `impact`. Примеры для проекта с модулем расчёта цены приведены ниже.
+
+```text
+python .ai/tools/forge.py impact src/pricing.py::Price.total --code --depth 4
+python .ai/tools/forge.py impact --changed --depth 4
+python .ai/tools/forge.py impact --changed --base main --format mermaid
+```
+
+В `analysis.callers` видны вызывающие функции, в `callees` — вызовы из выбранной функции. Поле `via` показывает предыдущий шаг, `call_line` — строку вызова. Для совпадающих имён выберите полный путь из `ambiguous`. Список `tests` помогает определить порядок проверки. Выполните весь согласованный план тестирования.
+
+По умолчанию `--changed` сравнивает рабочее дерево с HEAD и добавляет новые файлы, которые Git не игнорирует. Для ветки укажите согласованный базовый коммит через `--base`. В `documents` проверьте разделы с пометкой `review` и уже затронутые документы `also_changed`. Forge не меняет документы и не определяет автоматически, устарели ли они.
+
+Сверьте пропуски в `unindexed`, `truncated`, `errors` и `code_index.engines`. Python работает сразу. Для анализа вызовов JavaScript, TypeScript и Go можно установить дополнительные пакеты в окружение Forge через `python -m pip install -r .ai/tools/requirements-graph.txt`. Без них доступны относительные импорты JS/TS, Go пропускается. Подробные [ограничения и настройки](.ai/tools/USAGE.md#workflow-navigation).

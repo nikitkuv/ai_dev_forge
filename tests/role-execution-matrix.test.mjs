@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFile } from "node:fs/promises";
-
-const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
+import { readContract as read } from "./read-contract.mjs";
 
 function route(mode, active) {
   if (mode === "native_subagents" && ["codex", "claude", "opencode"].includes(active)) return { provider: "native", blocked: false };

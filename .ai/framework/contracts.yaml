@@ -436,6 +436,9 @@ gates:
     requires: [delivery_track_fast, current_fast_assurance, matching_whole_implementation_fingerprint]
     forbidden_for: [delivery_track_standard, missing_or_stale_fast_assurance]
   task_acceptance:
+    standard_outcomes: {review: CLEAN, testing: [PASSED, "PASSED WITH ACCEPTED EXCEPTIONS"]}
+    exception_fields: [scope, risk, decision_ref]
+    fast_outcome: PASSED
     transition: "AWAITING USER ACCEPTANCE -> DONE"
     requires: [explicit_user_acceptance]
   task_commit:

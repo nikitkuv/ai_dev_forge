@@ -6,7 +6,7 @@
 
 The main session is the orchestrator: it owns user communication, routing, gates and canonical writes. Subagents report to it, never spawn agents or change lifecycle state. Use the documentation language in `.ai/project.yaml`; control instructions and IDs stay English.
 
-Bootstrap: read `.ai/BOOTSTRAP.md`. Upgrade: read `.ai-next/MIGRATE.md`. For a named TASK run `python .ai/tools/forge.py context --task TASK-ID`. For work selection run `context`, page the inventory and read `BACKLOG.md`. Read selected TASK/plan sections, linked evidence and relevant Git changes.
+Bootstrap: read `.ai/BOOTSTRAP.md`. Upgrade: read `.ai-next/MIGRATE.md`. For a named TASK run `python .ai/tools/forge.py context --task TASK-ID`. For work selection run `next` and verify Backlog and plan order. Use `impact FR-ID --code` for links or `query "<terms>" --expand` for terminology. Open #L pointers via `section <path> --line N`. Read selected TASK/plan sections, linked evidence and relevant Git changes.
 
 Canonical owners: SPEC = behavior; ARCHITECTURE = architecture; BACKLOG = Epic priority/readiness/status, dependencies and defects; ADR = decision; plan = Task order and Epic evidence; TASK = Task state/evidence; INV = research. Git supplies actual changes. History, caches and external systems are not authoritative. Report contradictions; do not silently reconcile them.
 
@@ -14,11 +14,9 @@ Read linked records first. For unresolved history, run `forge.py query "<terms>"
 
 ## Python automation
 
-Use `.ai/tools/forge.py` for context, sections, fingerprints, validation, adapters, checks, external roles, budgets and metrics. Read only the relevant `.ai/tools/USAGE.md` section; execute helpers without loading their source. If Python/dependencies are unavailable, report that limitation and use manual workflows; do not install implicitly.
+Use `.ai/tools/forge.py` directly and consult relevant `.ai/tools/USAGE.md` sections only. If unavailable, report it and use manual workflows without installing. Keep mechanical work local. Use context-collector only for unresolved interpretation. Pass exact scope, excerpts and fingerprints. Never truncate required evidence.
 
-Do not invoke a model for enumeration, hashing, metadata extraction, rendering, approved command execution or successful-command summaries. Invoke context-collector only for unresolved interpretation. Pass agents exact relevant paths/excerpts, scope and fingerprints; never truncate required contracts to meet a token budget.
-
-Opt-in check reuse needs approved complete inputs, unchanged commands/runtime/environment and intact passing evidence. It never replaces independent test-integrity judgment, review, current fast assurance, RED evidence or fresh Epic Validation. Inspect material warnings/failure logs. Persist compact evidence in TASK/plan; disposable `.ai/local/` artifacts have no canonical authority.
+Reuse deterministic checks only with complete approved inputs, identical environment and intact passing logs. Never reuse RED, independent assurance, review judgment or Epic Validation. Keep evidence in TASK/plan and disposable logs in `.ai/local/`.
 
 ## Lifecycle and Git Gates
 
@@ -33,8 +31,7 @@ Never commit before explicit Task Acceptance and DONE. Under `manual`, require s
 TASK delivery track is independent from model tier and risk level. `fast` retains implementer plus orchestrator assurance and invokes neither reviewer nor tester; `standard` retains independent reviewer and tester. Uncertainty selects standard; fast eligibility failure escalates monotonically; standard never downgrades after Task Start. Both retain Task Acceptance and Epic Validation/fuzzing.
 
 - Stay within approved scope; resolve material product/architecture decisions explicitly. Preserve unrelated code, formatting and user work.
-- Derive test expectations independently from contracts/invariants; assertions must fail for plausible wrong implementations. Never use captured production output or duplicated production algorithms as oracles, mock the subject under test, or substitute private call structure for behavior.
-- Trace acceptance/risk to normal, boundary, invalid-input, failure/recovery, state-transition and side-effect evidence. Classify changed tests/fixtures/snapshots; fix production code instead of adapting tests when the contract is unchanged. Weaker assertions, removed cases, skips, broader tolerances or increased mocking require disposition. No rerun-until-green.
+- Derive test expectations independently from contracts. Reject plausible wrong implementations. For unchanged contracts fix production code instead of adapting tests. Require risk and acceptance traceability. Never mock the subject or derive expectations from production output. Explain weakened assertions, skips, tolerance and fixture changes. No rerun-until-green.
 - Claim passed/clean/complete only with current reproducible evidence. Never hide failures, material warnings or missing coverage. Bound process time/output/retries.
 - Protect secrets and personal data. Production/network/external/destructive actions need applicable explicit scope. Preserve compatibility and require migration/backup/rollback for destructive data/schema changes. For ML/data, prevent leakage and preserve reproducibility, uncertainty and artifact lineage.
 - Change neutral sources/overlays and synchronize; never hand-edit generated adapters.
@@ -68,7 +65,7 @@ Resolve `role_execution.mode` first. Prefer `python .ai/tools/forge.py role --or
 
 `AGENTS.md` is the shared complete router; `CLAUDE.md` contains exactly `@AGENTS.md`. OpenCode uses `.opencode/agents/` and shared `.agents/skills/`; do not generate `opencode.json` or duplicate `.opencode/skills/`. Project router additions belong in `.ai/custom/router-shared.md`.
 
-Generate only manifest-managed entries; preserve unlisted agents/skills, settings, hooks, MCP and project data. Forge generates no hooks or MCP configuration. Optional `.ai/integrations/`: Registration alone grants no tool authority; compatible consumers use only allowed operations. Optional `quality/mutation-testing/` is metrics-only by default and never alters lifecycle. Create no synthetic INV/mutation records during bootstrap/sync/migration and no separate review/testing report Markdown files.
+Generate only managed entries. Preserve unlisted agents, skills, settings, hooks, MCP and project files. Registration alone grants no tool authority. Mutation testing is independent. No synthetic history or standalone review/testing reports.
 
 {{ custom.rules_block }}
 {{ custom.router_shared }}

@@ -11,7 +11,7 @@ Follow .ai/CONVENTIONS.md#planning. Send substantive plan changes to epic-planne
 
 Run `python .ai/tools/forge.py evidence-check <TASK-path>` for the mechanical part: status, delivery track, recorded fingerprints versus the current whole/production sets, and Epic gate inputs. Treat `insufficient`/`stale` verdicts as blockers; `mechanically_eligible` still requires the judgment checks below.
 
-1. Require lifecycle `status: AWAITING USER ACCEPTANCE`.
+Resolve every `blocking_reasons` entry before recording acceptance. A testing exception requires scope, risk and the actual decision reference.
 
 1. Require lifecycle `status: AWAITING USER ACCEPTANCE`.
 2. Resolve the recorded delivery track, treating a legacy TASK without the field as `standard`.

@@ -303,9 +303,18 @@ def sections(content):
     return result
 
 
-def section(root, name, heading=None, offset=0, limit=12000):
+def section(root, name, heading=None, offset=0, limit=12000, line=None):
     content = text(root, name)
     values = sections(content)
+    if line is not None:
+        selected = next((s for s in values if s["line"] == line), None)
+        if selected is None and line == 1 and (not values or values[0]["line"] > 1):
+            selected = {"line": 1, "heading": name}
+        if selected is None or (heading and selected["heading"] != heading):
+            raise ForgeError("No matching section at that line. Refresh the index.")
+        end = next((s["line"] - 1 for s in values if s["line"] > line), len(content.splitlines()))
+        selected["content"] = "".join(content.splitlines(keepends=True)[line - 1:end])
+        values, heading = [selected], selected["heading"]
     if heading is None:
         return {"path": name, "sections": [{k: v for k, v in s.items() if k != "content"} for s in values]}
     matches = [s for s in values if s["heading"] == heading]

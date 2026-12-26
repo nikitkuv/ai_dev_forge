@@ -38,6 +38,8 @@ After configuration and collision checks, use step 04 to sync adapters before th
 
 ## Interrupted Bootstrap Recovery
 
+When helpers are available, use `python .ai/tools/forge.py doctor` for the file inventory, local Python, Git and FTS5, role policy declarations, drift and prompt sizes. It launches no provider. Missing configuration during setup is expected. Verify actual approval and changes independently.
+
 Session history is not authoritative.
 
 Before starting or repeating a step:

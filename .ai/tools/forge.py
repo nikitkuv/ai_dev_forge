@@ -51,9 +51,16 @@ def parser():
     c.add_argument("--offset", type=int)
     c.add_argument("--limit", type=int)
     c.add_argument("--include-completed", action="store_true")
+    c.add_argument("--stage", choices=["start", "implementation", "review", "testing", "acceptance", "resume"])
+    c.add_argument("--for", dest="audience", choices=["orchestrator", "implementer", "tester", "reviewer", "epic-planner"])
+    c = sub.add_parser("next", help="Single-pass work selection and blockers, no authorization")
+    c.add_argument("--limit", type=int, default=8)
+    sub.add_parser("doctor", help="Inspect effective templates, permissions, drift and prompt budgets")
+    sub.add_parser("architecture", help="Check configured import boundaries on tracked files")
     c = sub.add_parser("section", help="List headings or extract exact ATX section(s)")
     c.add_argument("path")
     c.add_argument("--heading")
+    c.add_argument("--line", type=int, help="Exact heading line, own text only")
     c.add_argument("--offset", type=int, default=0)
     c.add_argument("--limit", type=int, default=12000)
     for name in ("fingerprint", "budget"):
@@ -81,6 +88,8 @@ def parser():
     c.add_argument("--reuse", action="store_true")
     c.add_argument("--task", help="Record observed check metrics for this canonical TASK")
     sub.add_parser("metrics")
+    c = sub.add_parser("evaluate", help="List control tasks or compare independently measured trial cohorts")
+    c.add_argument("trials", nargs="?")
     c = sub.add_parser("knowledge-check", help="Read-only finding applicability; never proof of truth")
     c.add_argument("path")
     c.add_argument("--finding")
@@ -147,12 +156,24 @@ def parser():
     stale_rows.add_argument("--older-than", type=int, default=90)
     c = sub.add_parser("query", help="Ranked record pointers from the derived local search index")
     c.add_argument("text")
-    c.add_argument("--kind", help="Comma-separated filter: TASK,INV,INT,ADR,PLAN,EPIC,BUG")
+    c.add_argument("--kind", help="Comma-separated filter: SPEC,ARCH,DOC,TASK,INV,INT,ADR,PLAN,EPIC,BUG")
     c.add_argument("--area")
     c.add_argument("--since", help="YYYY-MM or YYYY-MM-DD floor on recorded dates")
     c.add_argument("--limit", type=int, default=20)
     c.add_argument("--match", default="all", help="Literal term matching: all (default) or any")
     c.add_argument("--workflow", help="Known Forge skill ID for local search telemetry")
+    c.add_argument("--also", help="Second query against the same reconciled corpus")
+    c.add_argument("--expand", action="store_true", help="Include project aliases and Russian word stems")
+    c = sub.add_parser("impact", help="Navigate requirements, records, files and optional import candidates")
+    selection = c.add_mutually_exclusive_group(required=True)
+    selection.add_argument("target", nargs="?")
+    selection.add_argument("--changed", action="store_true", help="Inspect Git changes including untracked files")
+    c.add_argument("--base", help="Compare worktree to this commit with --changed (default HEAD)")
+    c.add_argument("--format", choices=("json", "mermaid"), default="json")
+    c.add_argument("--depth", type=int, default=2)
+    c.add_argument("--limit", type=int, default=30)
+    c.add_argument("--code", action="store_true")
+    c.add_argument("--history", action="store_true", help="Include ID mentions in the last 50 non-merge commit subjects")
     index = sub.add_parser("index", help="Derived search index maintenance")
     index_sub = index.add_subparsers(dest="index_command", required=True)
     index_sub.add_parser("rebuild")
@@ -194,6 +215,8 @@ def parser():
     c.add_argument("--orchestrator", required=True, choices=["codex", "claude"])
     from forge_adapters import ROUTED_ROLES
     c.add_argument("--role", required=True, choices=ROUTED_ROLES)
+    c.add_argument("--compact", action="store_true", help="Return role answer without provider envelope")
+    c.add_argument("--planner-mode", choices=["roadmap", "decompose", "replan", "detail"])
     c.add_argument("--prompt-file")
     c.add_argument("--assignment-file", help="Assignment only; the helper embeds the neutral contract itself")
     c.add_argument("--preflight", action="store_true")
@@ -215,15 +238,24 @@ def main(argv=None):
     if (getattr(args, "offset", None) is not None and args.offset < 0 or
             getattr(args, "limit", None) is not None and args.limit <= 0):
         raise ForgeError("offset must be non-negative and limit positive")
-    if args.command == "context":
-        if args.task is not None:
+    if args.command in ("next", "architecture", "doctor"):
+        from forge_context import architecture, doctor, queue
+        result = queue(root, args.limit) if args.command == "next" else (doctor(root) if args.command == "doctor" else architecture(root))
+    elif args.command == "context":
+        if args.stage or args.audience:
+            from forge_context import packet
+            if not args.task:
+                raise ForgeError("--stage/--for require --task")
+            result = packet(root, args.task, args.stage, args.audience or "orchestrator",
+                            args.limit or 9000, args.offset or 0, args.include_completed)
+        elif args.task is not None:
             if args.offset is not None or args.limit is not None:
                 raise ForgeError("--task cannot be paginated; omit --offset and --limit")
             result = task_context(root, args.task, args.include_completed)
         else:
             result = context(root, args.offset or 0, args.limit or 30, args.include_completed)
     elif args.command == "section":
-        result = section(root, args.path, args.heading, args.offset, args.limit)
+        result = section(root, args.path, args.heading, args.offset, args.limit, args.line)
     elif args.command == "fingerprint":
         result = snapshot(root, args.paths)
     elif args.command == "budget":
@@ -323,7 +355,18 @@ def main(argv=None):
         from forge_index import query_observed
         kinds = ([value.strip().upper() for value in args.kind.split(",") if value.strip()]
                  if args.kind else None)
-        result = query_observed(root, args.text, kinds, args.area, args.since, args.limit, args.match, args.workflow)
+        result = query_observed(root, args.text, kinds, args.area, args.since, args.limit, args.match, args.workflow, args.expand, args.also)
+    elif args.command == "impact":
+        from forge_graph import impact
+        result = impact(root, args.target, args.depth, args.limit, args.code or args.format == "mermaid",
+                        args.history, changed=args.changed, base=args.base)
+        if args.format == "mermaid":
+            from forge_code import mermaid
+            print(mermaid(result))
+            if result["errors"] or result["ambiguous"]:
+                print(canonical(dict(errors=result["errors"], ambiguous=result["ambiguous"])), file=sys.stderr)
+                return 1
+            return 0
     elif args.command == "knowledge-check":
         from forge_knowledge import knowledge_check
         result = knowledge_check(root, args.path, args.finding)
@@ -369,6 +412,9 @@ def main(argv=None):
             result = apply_migrate(root, args.apply, sets, args.router_shared, args.approve_collision)
         else:
             result = preview_migrate(root, args.router_shared, args.diff, sets)[0]
+    elif args.command == "evaluate":
+        from forge_eval import evaluate
+        result = evaluate(json.loads(text(root, args.trials))) if args.trials else evaluate()
     elif args.command in ("checks", "metrics", "metrics-record"):
         from forge_runtime import checks, metrics, metrics_record
         if args.command == "metrics":
@@ -387,8 +433,10 @@ def main(argv=None):
         from forge_adapters import project_role_model
         mapping = project_role_model(root, config, provider, args.role)
         transient = None
+        if args.planner_mode and (not args.assignment_file or args.prompt_file):
+            raise ForgeError("Use --planner-mode with --assignment-file only")
         if args.assignment_file:
-            transient = compose_role_prompt(root, args.role, args.assignment_file)
+            transient = compose_role_prompt(root, args.role, args.assignment_file, args.planner_mode)
         elif not args.prompt_file and not args.preflight:
             raise ForgeError("--prompt-file or --assignment-file required")
         try:
@@ -398,9 +446,17 @@ def main(argv=None):
         finally:
             if transient:
                 within(root, transient).unlink(missing_ok=True)
+    if args.command == "role" and not args.preflight and "role" in result:
+        result["route"] = mode
+        if metric_task is None:
+            metric_task = {"id": "pre-task", "delivery_track": "unassigned"}
     if metric_task and not getattr(args, "preflight", False):
         from forge_runtime import record_observation
         record_observation(root, metric_task, args.command, result)
+    if args.command == "role" and args.compact and not args.preflight:
+        if result.get("provider") == "claude" and result.get("valid_output"):
+            result["stdout"] = json.loads(result["stdout"])["result"]
+        result["stderr"] = result.get("stderr", "")[-800:]
     print(canonical(result))
     if result.get("errors") or result.get("passed") is False or result.get("authorized") is False:
         return 1

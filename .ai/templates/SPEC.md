@@ -102,6 +102,6 @@ It must not contain architecture, technology choices, task breakdowns, completio
 
 ## Glossary
 
-| Term | Meaning |
-| --- | --- |
-| <Term> | <Project-specific definition> |
+| Term | Meaning | Aliases |
+| --- | --- | --- |
+| <Term> | <Project-specific definition> | <Optional comma-separated synonyms> |

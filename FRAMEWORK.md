@@ -85,7 +85,7 @@ project/
 
 ## Слой `.ai/`
 
-`.ai/` — копируемый framework bundle: `BOOTSTRAP.md`, шесть numbered workflows, `CONVENTIONS.md`, `framework/manifest.yaml`, `framework/contracts.yaml`, тринадцать нейтральных agent definitions, семнадцать portable skills, canonical и adapter templates.
+`.ai/` — копируемый framework bundle: `BOOTSTRAP.md`, шесть numbered workflows, `CONVENTIONS.md`, `framework/manifest.yaml`, `framework/contracts.yaml`, тринадцать нейтральных agent definitions, восемнадцать portable skills, canonical и adapter templates.
 
 Ownership: framework-owned release files; project-owned `.ai/project.yaml`, `.ai/framework.lock`, `.ai/custom/`, optional `investigations/`, `intents/`, `quality/mutation-testing/`, canonical и execution-файлы; generated adapters пересоздаются после collision preview.
 
@@ -101,13 +101,13 @@ EPIC-001  TASK-001  BUG-001  ADR-001  INV-0001  INT-0001  MUT-0001
 
 Следующий ID = максимальный существующий + 1. TASK numbering не начинается заново в каждом Epic. Для `BUG` и `EPIC` сканируются живой `BACKLOG.md` и архив вместе. Framework control layer — English; канонические документы — на языке пользователя.
 
-## Dual-platform generation
+## Генерация адаптеров
 
-| Codex | Claude Code |
-| --- | --- |
-| `AGENTS.md` | `CLAUDE.md` |
-| `.codex/agents/*.toml` | `.claude/agents/*.md` |
-| `.agents/skills/*/SKILL.md` | `.claude/skills/*/SKILL.md` |
+| Codex | Claude Code | OpenCode |
+| --- | --- | --- |
+| `AGENTS.md` | `CLAUDE.md` | `AGENTS.md` |
+| `.codex/agents/*.toml` | `.claude/agents/*.md` | `.opencode/agents/*.md` |
+| `.agents/skills/*/SKILL.md` | `.claude/skills/*/SKILL.md` | `.agents/skills/*/SKILL.md` |
 
 `AGENTS.md` — единственный полный root router (лимит 150 строк). `CLAUDE.md` содержит только `@AGENTS.md`. `.ai/project.yaml` хранит `role_execution.mode` и сопоставление tiers с моделями и effort.
 
@@ -270,6 +270,6 @@ Hooks, MCP/API/CLI-конфигурация и credentials не генериру
 
 Forge 4.14 хранит необязательные `reusable_findings` в TASK/INV и `knowledge_refs` в использующих их записях. Вывод содержит основание, область применимости, статус (`hypothesis`, `verified`, `obsolete`) и условия перепроверки. `knowledge-check` сравнивает объявленные зависимости, но не доказывает истинность вывода; изменившиеся или неизвестные входы требуют проверки. Старые записи работают без заполнения новых полей.
 
-При планировании, исследовании и выполнении задачи агент сначала читает явные ссылки, затем при необходимости ищет опыт в INV/ADR и завершённых TASK/PLAN/BUG. SQLite вызывается через `query`, а не на каждом ходе. `--match any` расширяет лексический поиск, `--workflow` отмечает источник вызова. `metrics` отдельно показывает вызовы поиска; это не доказательство полезного применения знаний.
+При планировании, исследовании и выполнении задачи агент сначала читает явные ссылки, затем при необходимости ищет опыт в INV/ADR и завершённых TASK/PLAN/BUG. Команды `query`, `impact`, `architecture` и первая страница контекста разработки используют локальный индекс SQLite. [Граф связей](RUNBOOK.md#forge-421) помогает выбрать код, тесты и документы для проверки. `--match any` расширяет лексический поиск, `--workflow` отмечает источник вызова. `metrics` отдельно показывает вызовы поиска; это не доказательство полезного применения знаний.
 
 Запрос «консолидируй опыт EPIC-001» вызывает `forge-consolidate-knowledge`: ограниченный обзор с предложениями и доказательствами в разговоре. Изменения применяются через существующий авторизованный workflow. Автоматическая wiki, фоновый агент, новые gates и накопление заметок в router не вводятся. Подробный контракт и формат полей: `.ai/CONVENTIONS.md`, раздел Evidence-backed knowledge.

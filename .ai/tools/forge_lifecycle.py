@@ -186,10 +186,13 @@ def evidence_check(root, task_path):
     those remain orchestrator judgments and are listed in requires_judgment."""
     content, meta, state = _task_state(root, task_path)
     packet = state.get("review_packet") or {}
+    if not isinstance(packet, dict) or any(not isinstance(state.get(k) or {}, dict)
+                                           for k in ("testing", "review", "fast_assurance")):
+        raise ForgeError("Malformed Workflow State evidence")
     changed_paths = packet.get("changed_paths")
     production_paths = packet.get("production_review_paths")
-    changed = [p for p in changed_paths if recorded(p)] if isinstance(changed_paths, list) else []
-    production = [p for p in production_paths if recorded(p)] if isinstance(production_paths, list) else []
+    changed = [p for p in changed_paths if isinstance(p, str) and recorded(p)] if isinstance(changed_paths, list) else []
+    production = [p for p in production_paths if isinstance(p, str) and recorded(p)] if isinstance(production_paths, list) else []
     whole = _fingerprint_report(root, changed)
     production_now = _fingerprint_report(
         root, production, allow_empty=_supporting_only_packet(packet))
@@ -197,23 +200,53 @@ def evidence_check(root, task_path):
     testing = _compare("testing", (state.get("testing") or {}).get("implementation_fingerprint"), whole)
     assurance = _compare("fast_assurance", (state.get("fast_assurance") or {}).get("implementation_fingerprint"), whole)
     track = meta.get("delivery_track", "standard")
-    eligibility = {"status": meta.get("status"), "delivery_track": track}
-    if meta.get("status") != "AWAITING USER ACCEPTANCE":
-        eligibility["verdict"] = "not_eligible"
-        eligibility["reason"] = "Task is not AWAITING USER ACCEPTANCE"
-    elif track == "fast":
-        outcome = recorded((state.get("fast_assurance") or {}).get("outcome"))
-        if outcome == "PASSED" and assurance["verdict"] == "fresh":
-            eligibility["verdict"] = "mechanically_eligible"
-        else:
-            eligibility["verdict"] = "not_eligible"
-            eligibility["reason"] = "Fast assurance outcome/fingerprint does not match current evidence"
+    results = {key: state.get(key) or {} for key in ("review", "testing", "fast_assurance")}
+    outcomes = {key: str(recorded(value.get("outcome")) or "").upper() for key, value in results.items()}
+    packet_errors = []
+    supporting = packet.get("supporting_evidence_paths") or []
+    if (not changed or changed != changed_paths or production != production_paths or not isinstance(supporting, list) or
+            not all(isinstance(p, str) and recorded(p) for p in changed + production + supporting) or
+            set(production) & set(supporting) or set(changed) != set(production + supporting)):
+        packet_errors.append("Review Packet must partition all changed paths exactly")
+    errors = list(packet_errors)
+    rules = (_contracts(root)["gates"]["task_acceptance"]
+             if within(root, ".ai/framework/contracts.yaml").is_file() else {})
+    required = rules.get("standard_outcomes", {"review": "CLEAN", "testing": ["PASSED", "PASSED WITH ACCEPTED EXCEPTIONS"]})
+    rev = state.get("implementation_revision")
+    if track == "fast":
+        if assurance["verdict"] != "fresh" or outcomes["fast_assurance"] != rules.get("fast_outcome", "PASSED"):
+            errors.append("Fast assurance must be current and PASSED")
+        if results["fast_assurance"].get("eligibility_revalidated") is not True:
+            errors.append("Fast eligibility must be revalidated")
+        if results["fast_assurance"].get("revision") not in (None, rev):
+            errors.append("Fast assurance revision mismatch")
+    elif track == "standard":
+        if review["verdict"] != "fresh" or outcomes["review"] != required["review"]:
+            errors.append("Production review must be current and CLEAN")
+        testing_record = results["testing"]
+        exception = testing_record.get("exception")
+        accepted_exception = (outcomes["testing"] == "PASSED WITH ACCEPTED EXCEPTIONS"
+                              and isinstance(exception, dict)
+                              and all(isinstance(exception.get(key), str) and recorded(exception[key])
+                                      for key in rules.get("exception_fields", ("scope", "risk", "decision_ref"))))
+        if (testing["verdict"] != "fresh" or outcomes["testing"] not in required["testing"]
+                or not (outcomes["testing"] == "PASSED" or accepted_exception)):
+            errors.append("Testing must be current and PASSED or have a recorded accepted exception")
+        if testing_record.get("revision") not in (None, rev):
+            errors.append("Testing revision mismatch")
+        if testing_record.get("production_fingerprint") not in (None, production_now.get("fingerprint")):
+            errors.append("Testing production fingerprint mismatch")
     else:
-        if testing["verdict"] == "fresh" and review["verdict"] == "fresh":
-            eligibility["verdict"] = "mechanically_eligible"
-        else:
-            eligibility["verdict"] = "not_eligible"
-            eligibility["reason"] = "Testing or clean-review fingerprint does not match current evidence"
+        errors.append("Unknown delivery track")
+    evidence_blockers = errors.copy()
+    if meta.get("status") != "AWAITING USER ACCEPTANCE":
+        errors.append("Task is not AWAITING USER ACCEPTANCE")
+    eligibility = {"status": meta.get("status"), "delivery_track": track, "outcomes": outcomes,
+                   "evidence_blockers": evidence_blockers,
+                   "blocking_reasons": errors, "packet_errors": packet_errors,
+                   "verdict": "not_eligible" if errors else "mechanically_eligible"}
+    if errors:
+        eligibility["reason"] = "; ".join(errors)
     return {"task": task_path, "status": meta.get("status"), "delivery_track": track,
             "current": {"whole_implementation": whole, "production_surface": production_now},
             "review_freshness": review, "testing_currency": testing, "fast_assurance": assurance,
@@ -324,6 +357,18 @@ def _review_diffs(root, base, changed, production, compact, limit=65536):
     return {"diffs": diffs, **({"diff_blocks": blocks} if compact else {})}
 
 
+def unclassified_changes(root, base, changed):
+    """Report unaccounted paths without adding unrelated work to the approved scope."""
+    current = git_capture(root, ["diff", "--name-only", "-z", "--no-renames", base, "--"])
+    untracked = git_capture(root, ["ls-files", "-z", "--others", "--exclude-standard"])
+    if current["exit_code"] or untracked["exit_code"]:
+        return {"available": False}
+    paths = set((current["stdout"] + untracked["stdout"]).split("\0")) - {"", *changed}
+    paths = sorted(p for p in paths if not p.startswith(".ai/local/"))
+    return {"available": True, "count": len(paths), "sample": paths[:20],
+            "scope": "May include prior or unrelated work. Inspect before changing classification."}
+
+
 def review_packet(root, task_path, compact=False):
     """Assemble the compact Review Packet JSON from recorded TASK data.
 
@@ -357,6 +402,7 @@ def review_packet(root, task_path, compact=False):
                                       | set(production_snap["missing"])),
               "classification_warnings": {"production_supporting_overlap": overlap,
                                           "ambiguous_without_rationale": len(ambiguous)},
+              "outside_packet": unclassified_changes(root, base, changed),
               **_review_diffs(root, base, changed, production, compact)}
     return result
 
@@ -660,8 +706,50 @@ def _check_plan_branch(root, plan_path):
             check_epic_branch(expected, current_git_branch(root))
 
 
+def task_sequence(root, plan_path):
+    body = text(root, plan_path)
+    rows = table_rows(body, "Ordered Task Sequence", {"Task"}, optional=True)
+    from forge_records import cell_id
+    return [(cell_id(row["Task"]), re.findall(r"TASK-\d+", row.get("Depends on", ""))) for row in rows]
+
+
+def check_task_gate(root, path, target):
+    """Check observable prerequisites only. A passing result confers no authority."""
+    _, meta, _ = _task_state(root, path)
+    source = meta.get("status")
+    if target == "IN PROGRESS":
+        relative = within(root, path).relative_to(Path(root).resolve()).as_posix()
+        if not relative.startswith("execution/active/") or meta.get("definition_status") != "approved" or meta.get("blocked_by"):
+            raise ForgeError("Implementation requires an approved, unblocked active TASK")
+        if _epic_row(root, meta["epic_id"])["Status"] != "ACTIVE":
+            raise ForgeError("Implementation requires ACTIVE Epic status")
+        plan = frontmatter(text(root, Path(relative).parent.parent / "plan.md"))
+        if plan.get("document_status") != "approved" or plan.get("epic_id") != meta["epic_id"]:
+            raise ForgeError("Implementation requires matching approved Epic plan")
+        return
+    if target not in ("IN TESTING", "IN REVIEW", "AWAITING USER ACCEPTANCE", "DONE"):
+        return
+    report = evidence_check(root, path)
+    eligibility = report["acceptance_eligibility"]
+    track = report["delivery_track"]
+    if target in ("IN REVIEW", "IN TESTING"):
+        if track != "standard" or eligibility["packet_errors"]:
+            raise ForgeError("Standard review requires a complete Review Packet")
+        if target == "IN TESTING" and (report["review_freshness"]["verdict"] != "fresh"
+                                      or eligibility["outcomes"]["review"] != "CLEAN"):
+            raise ForgeError("Testing requires current CLEAN production review")
+        return
+    if target == "AWAITING USER ACCEPTANCE" and source != "PAUSED":
+        expected = "IN PROGRESS" if track == "fast" else "IN TESTING"
+        if source != expected:
+            raise ForgeError(f"{track} delivery must enter acceptance from {expected}")
+    blockers = eligibility["evidence_blockers"]
+    if blockers:
+        raise ForgeError("; ".join(blockers))
+
+
 def transition_task(root, task_path, target, apply_token=None):
-    """Mechanically transition one TASK; authorization and evidence stay outside."""
+    """Recheck observable prerequisites. Authorization and judgment stay with the orchestrator."""
     contracts = _contracts(root)
     if target not in contracts["enums"]["task_status"]:
         raise ForgeError(f"Invalid target status: {target}")
@@ -673,8 +761,22 @@ def transition_task(root, task_path, target, apply_token=None):
     source = meta.get("status")
     if target not in contracts["transitions"]["task_status"].get(source, []):
         raise ForgeError(f"Forbidden transition {source!r} -> {target!r} per contracts.yaml")
+    check_task_gate(root, task_path, target)
     if target == "IN PROGRESS":
-        for record in inventory(root, True)[0]:
+        records, errors = inventory(root, True)
+        if errors:
+            raise ForgeError("Incomplete task inventory: " + "; ".join(errors[:3]))
+        sequence = task_sequence(root, (Path(task_path).parent.parent / "plan.md").as_posix())
+        if sequence:
+            ids = [ident for ident, _ in sequence]
+            if ids.count(meta["id"]) != 1:
+                raise ForgeError("Expected one entry for the TASK in approved plan order")
+            dependencies = dict(sequence)[meta["id"]]
+            done = {r["metadata"].get("id") for r in records if r["metadata"].get("status") == "DONE"}
+            pending = sorted(set(dependencies) - done)
+            if pending:
+                raise ForgeError("Unfinished TASK dependencies: " + ", ".join(pending))
+        for record in records:
             other = record["metadata"]
             if (other.get("document_type") == "task" and other.get("status") == "IN PROGRESS"
                     and record["path"] != task_path):
@@ -1033,6 +1135,7 @@ def accept_record(root, task_path, accepted_by, decision_ref, notes=None, resolv
                 and recorded_values.get("Rationale")):
             raise ForgeError("A rejected or corrected delivery requires a recorded Process Follow-up "
                              "(root cause, fix target, rationale) before DONE")
+    check_task_gate(root, task_path, "DONE")
     state = workflow_state(content)
     note = decision_ref + (f"; {notes}" if notes else "")
     updated = _replace_bullet(content, "User Acceptance", "Decision", "accepted")
