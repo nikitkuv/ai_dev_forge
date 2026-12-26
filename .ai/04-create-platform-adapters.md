@@ -54,6 +54,7 @@ models:
       planning: {model: gpt-6.3-astra}
     agents:
       security-auditor: {model: gpt-6.3-astra}
+      reviewer: {model: gpt-6.3-astra, reasoning_effort: medium}
   claude:
     strong: {model: opus, effort: high}
     balanced: {model: sonnet, effort: high}
