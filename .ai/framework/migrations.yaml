@@ -105,3 +105,6 @@ versions:
     notes:
       - Sync skills and agents. Rebuild the disposable index on demand. Recheck incomplete evidence on open tasks before acceptance. Preserve closed history.
       - OpenCode V1 remains supported. Select platforms.opencode.format v2 for native V2 agents. Inspect permissions after sync.
+  "4.21.0":
+    notes:
+      - Sync skills and tools. Code facts are cached on demand in the disposable SQLite index. Optional Tree-sitter wheels add JS, TS and Go call analysis.

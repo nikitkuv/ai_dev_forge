@@ -165,7 +165,11 @@ def parser():
     c.add_argument("--also", help="Second query against the same reconciled corpus")
     c.add_argument("--expand", action="store_true", help="Include project aliases and Russian word stems")
     c = sub.add_parser("impact", help="Navigate requirements, records, files and optional import candidates")
-    c.add_argument("target")
+    selection = c.add_mutually_exclusive_group(required=True)
+    selection.add_argument("target", nargs="?")
+    selection.add_argument("--changed", action="store_true", help="Inspect Git changes including untracked files")
+    c.add_argument("--base", help="Compare worktree to this commit with --changed (default HEAD)")
+    c.add_argument("--format", choices=("json", "mermaid"), default="json")
     c.add_argument("--depth", type=int, default=2)
     c.add_argument("--limit", type=int, default=30)
     c.add_argument("--code", action="store_true")
@@ -354,7 +358,15 @@ def main(argv=None):
         result = query_observed(root, args.text, kinds, args.area, args.since, args.limit, args.match, args.workflow, args.expand, args.also)
     elif args.command == "impact":
         from forge_graph import impact
-        result = impact(root, args.target, args.depth, args.limit, args.code, args.history)
+        result = impact(root, args.target, args.depth, args.limit, args.code or args.format == "mermaid",
+                        args.history, changed=args.changed, base=args.base)
+        if args.format == "mermaid":
+            from forge_code import mermaid
+            print(mermaid(result))
+            if result["errors"] or result["ambiguous"]:
+                print(canonical(dict(errors=result["errors"], ambiguous=result["ambiguous"])), file=sys.stderr)
+                return 1
+            return 0
     elif args.command == "knowledge-check":
         from forge_knowledge import knowledge_check
         result = knowledge_check(root, args.path, args.finding)

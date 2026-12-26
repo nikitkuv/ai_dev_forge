@@ -1,10 +1,10 @@
 """Derived navigation. No lifecycle decision or execution of indexed content."""
 from __future__ import annotations
 
-import ast
-import posixpath
+import forge_code
+from forge_code import SKIP
 from collections import defaultdict, deque
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import re
 
 from forge_core import ForgeError, git_capture, load_yaml, sections, text, within, workflow_state
@@ -14,7 +14,6 @@ REQUIREMENT = r"(?:NFR|FR|BR|UJ)-\d+"
 IDENT = re.compile(rf"(?<![\w-])(?:{REQUIREMENT}|{IDENTITY}|TC-\d+)(?!\w)")
 FILE = re.compile(r"(?<![\w./-])(?:[\w.-]+/)*[\w-]+\.(?:py|tsx?|jsx?|go|rs|java|cs|sql|ya?ml|toml|vue|css|html|json)\b")
 ROOT_DOCS = {"SPEC.md": "SPEC", "ARCHITECTURE.md": "ARCH"}
-SKIP = {".git", ".ai", ".agents", ".claude", ".opencode", ".codex", "node_modules", "vendor", "dist", "build", "venv"}
 
 
 def project_settings(root):
@@ -71,6 +70,13 @@ def links(record):
     body = unfenced(record["text"])
     refs = {(m[0], "mentions") for m in IDENT.finditer(body)}
     refs.update((m[0], "path") for m in FILE.finditer(body) if ".." not in m[0].split("/"))
+    if record["kind"] in ("ARCH", "SPEC", "DOC", "ADR", "TASK", "PLAN"):
+        # Persist only explicit code references. Resolve them against current definitions at query time.
+        refs.update((name, "symbol_ref") for name in re.findall(
+            r"\x60((?:[\w./-]+::)?[^\W\d]\w*(?:\.[^\W\d]\w*)*)(?:\(\))?\x60", body))
+        refs.update((name, "symbol_ref") for name in re.findall(r"(?<![\w.])([^\W\d]\w*(?:\.\w+)*)\(", body))
+        if record["kind"] == "ARCH":
+            refs.update((name, "heading_ref") for name in re.findall(r"\b[A-Za-z_]\w*\b", record["subject"] or ""))
     if record["kind"] == "TASK" and "## Workflow State" in record["text"]:
         try:
             packet = workflow_state(record["text"]).get("review_packet")
@@ -122,56 +128,12 @@ def expanded_expression(root, terms, match):
 
 
 def dependencies(root, limit=2000, symbols=False):
-    """Read tracked Python/JS sources only. Import candidates are advisory."""
-    git = git_capture(root, ["ls-files", "-z", "--", "*.py", "*.js", "*.ts", "*.jsx", "*.tsx"])
-    if git["exit_code"]:
-        return [], ["Tracked code unavailable"]
-    names = sorted(p for p in git["stdout"].split("\0") if p and not any(
-        part.startswith(".") or part in SKIP for part in p.split("/")))
-    errors = ["Code file limit reached"] if len(names) > limit else []
-    modules = defaultdict(set)
-    for name in names:
-        stem = PurePosixPath(name).with_suffix("").as_posix().removesuffix("/__init__")
-        modules[stem].add(name)
-        modules[stem.removeprefix("src/")].add(name)
-    edges, calls = set(), set()
-    for name in names[:limit]:
-        try:
-            if within(root, name).stat().st_size > 512000:
-                errors.append(f"Large file skipped: {name}")
-                continue
-            body = text(root, name)
-            parent = PurePosixPath(name).parent
-            imports = set()
-            if name.endswith(".py"):
-                tree = ast.parse(body)
-                if symbols:
-                    for node in tree.body:
-                        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
-                            edges.add((name, node.name, "defines"))
-                for node in ast.walk(tree):
-                    if symbols and isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-                        calls.add((name, node.func.id))
-                    if isinstance(node, ast.Import):
-                        imports.update(a.name.replace(".", "/") for a in node.names)
-                    elif isinstance(node, ast.ImportFrom):
-                        base = PurePosixPath((node.module or "").replace(".", "/"))
-                        if node.level:
-                            base = PurePosixPath(*parent.parts[:max(0, len(parent.parts)+1-node.level)]) / base
-                        imports.add(base.as_posix())
-                        imports.update((base / a.name).as_posix() for a in node.names)
-            else:
-                for target in re.findall(r"""(?:from\s*|import\s*|require\(\s*)['"](\.[^'"]+)['"]""", body):
-                    stem = posixpath.normpath(posixpath.join(str(parent), target))
-                    imports.update((re.sub(r"\.[jt]sx?$", "", stem), stem + "/index"))
-            for key in imports:
-                edges.update((name, p, "import") for p in modules.get(key, ()) if p != name)
-        except (OSError, UnicodeError, SyntaxError, ForgeError) as exc:
-            errors.append(f"{name}: {type(exc).__name__}")
-    if symbols:
-        defined = {dst for _, dst, relation in edges if relation == "defines"}
-        edges.update((path, symbol, "call_candidate") for path, symbol in calls if symbol in defined)
-    return sorted(edges), errors
+    from forge_index import _reconciled
+    with _reconciled(root) as (conn, _):
+        facts, stats, errors = forge_code.scan(root, conn, limit)
+    if stats["engines"].get("unavailable"):
+        errors.append("Go imports unavailable without optional Tree-sitter")
+    return forge_code.CodeGraph(facts).edges(symbols), errors
 
 
 def history_edges(root):
@@ -192,44 +154,118 @@ def history_edges(root):
     return sorted(edges), []
 
 
-def impact(root, target, depth=2, limit=30, code=False, history=False):
+def seed_paths(target, edges, depth, relations=("recorded_change", "path")):
+    """Follow explicit task references. Do not fan out through an entire Epic."""
+    ids = {target}
+    if depth > 1:
+        for src, dst, rel in edges:
+            if rel == "mentions" and ((src == target and re.fullmatch(REQUIREMENT, dst))
+                                     or (dst == target and re.fullmatch(REQUIREMENT, target))):
+                ids.add(dst if src == target else src)
+    return {dst for src, dst, rel in edges if src in ids and
+            (rel in relations or ("path" in relations and rel.startswith("commit:")))}
+
+
+def review_docs(rows, edges, files, changed, limit):
+    """Find direct evidence first, then one hop to/from related requirements."""
+    reasons = {}
+    for src, dst, rel in edges:
+        if dst in files and rel in ("path", "recorded_change", "symbol_candidate", "heading_candidate"):
+            reasons.setdefault(src, (dst, rel))
+    direct = set(reasons)
+    for src, dst, rel in edges:
+        if rel == "mentions" and re.fullmatch(REQUIREMENT, dst):
+            if src in direct:
+                reasons.setdefault(dst, (src, rel))
+            if dst in direct:
+                reasons.setdefault(src, (dst, rel))
+    result = []
+    for ident, path, kind, _, status in rows:
+        if ident not in reasons:
+            continue
+        via, relation = reasons[ident]
+        result.append(dict(id=ident, path=path, status=status, via=via, relation=relation,
+                           action="also_changed" if path.split("#")[0] in changed else "review"))
+    result.sort(key=lambda r: (r["relation"] == "mentions", r["path"]))
+    return result[:limit], len(result) > limit
+
+
+def impact(root, target=None, depth=2, limit=30, code=False, history=False, *, changed=False, base=None):
     from forge_index import _reconciled
-    if not target.strip() or depth not in range(1, 6) or not 1 <= limit <= 500:
-        raise ForgeError("Provide ID or path, depth 1..5 and limit 1..500")
-    if IDENT.fullmatch(target.upper()):
+    if changed == (target is not None) or (base is not None and not changed):
+        raise ForgeError("Specify a target or --changed [--base REF]")
+    if depth not in range(1, 13) or not 1 <= limit <= 500 or (not changed and not target.strip()):
+        raise ForgeError("Provide ID, symbol or path, depth 1..12 and limit 1..500")
+    changes = forge_code.changed_paths(root, base) if changed else []
+    code = code or changed
+    if target and IDENT.fullmatch(target.upper()):
         target = target.upper()
+    if target:
+        target = target.replace("\\", "/")
+    extra = {}
     with _reconciled(root) as (conn, freshness):
         rows = conn.execute("SELECT id, path, kind, subject, status FROM records ORDER BY path").fetchall()
-        edges = conn.execute("SELECT source, target, relation FROM links ORDER BY source, target, relation").fetchall()
-    errors = list(freshness["errors"])
-    if code:
-        extra, problems = dependencies(root, symbols=True)
-        errors.extend(problems)
-        edges.extend(extra)
+        edges = conn.execute("""SELECT source, target, relation FROM links
+                              WHERE relation NOT IN ('symbol_ref','heading_ref')
+                              ORDER BY source, target, relation""").fetchall()
+        errors = list(freshness["errors"])
+        if code:
+            facts, stats, problems = forge_code.scan(root, conn)
+            errors.extend(problems)
+            extra["code_index"] = stats
+            refs = conn.execute("""SELECT source, target, relation FROM links
+                                 WHERE relation IN ('symbol_ref','heading_ref')
+                                 ORDER BY source, target, relation""").fetchall()
     if history:
-        changes, problems = history_edges(root)
+        commits, problems = history_edges(root)
         errors.extend(problems)
-        edges.extend(changes)
+        edges.extend(commits)
     adjacency, declarations = defaultdict(list), defaultdict(list)
     for ident, path, kind, title, status in rows:
         declarations[ident].append(dict(path=path, kind=kind, subject=(title or "")[:160], status=status))
+    roots = changes if changed else [target]
+    ambiguous = []
     if code:
-        # Keep paths and symbols distinct. Equal names can be ambiguous.
-        names = {node for _, node, rel in extra if rel == "defines"}
-        for ident, path, kind, title, status in rows:
-            if kind == "ARCH":
-                for token in set(re.findall(r"\b[A-Za-z_]\w*\b", title or "")) & names:
-                    edges.append((ident, token, "heading_candidate"))
+        if changed:
+            extra.update(changed=changes[:limit], base=base or "HEAD", changed_count=len(changes))
+        paths = {p for p in roots if FILE.fullmatch(p) or p in facts}
+        if target:
+            paths.update(seed_paths(target, edges, depth))
+        missing = {p for p in paths if p not in facts and p.rsplit(".", 1)[-1] in forge_code.EXTENSIONS}
+        graph = forge_code.CodeGraph(facts, missing)
+        matches = set()
+        if target and not paths and target not in declarations:
+            matches = {target} if target in graph.definitions else graph.names.get(target, set())
+            if len(matches) > 1:
+                ambiguous = sorted(matches)
+                matches = set()
+            elif matches:
+                roots = sorted(matches)
+        for ident, token, relation in refs:
+            choices = {token} if token in graph.definitions else graph.names.get(token, ())
+            if len(choices) == 1:
+                edges.append((ident, next(iter(choices)), relation.replace("_ref", "_candidate")))
+        if target and target in declarations:
+            paths.update(forge_code.file_of(node) for node in seed_paths(
+                target, edges, depth, ("symbol_candidate", "heading_candidate")))
+        analysis, affected = forge_code.analyze(graph, paths, matches, depth, limit)
+        relevant = matches or {n for n in graph.definitions if forge_code.file_of(n) in paths}
+        docs, more = review_docs(rows, edges, affected | relevant, changes, limit)
+        if more:
+            analysis["truncated"].append("documents")
+        analysis.update(documents=docs, unindexed=sorted(missing)[:limit])
+        extra["analysis"] = analysis
+        edges.extend(graph.edges())
     for src, dst, label in edges:
         adjacency[src].append((dst, label, "out"))
         adjacency[dst].append((src, label, "in"))
-    pending, seen, result = deque([(target, 0)]), {target}, []
+    pending, seen, result = deque((node, 0) for node in roots), set(roots), []
     while pending and len(result) < limit:
         node, distance = pending.popleft()
         if distance >= depth:
             continue
         for other, label, direction in sorted(adjacency[node], key=lambda item: (item[1] == "defines", item)):
-            if label in ("defines", "call_candidate") and direction == "out" and node != target:
+            if label in ("defines", "call_candidate") and direction == "out" and node not in roots:
                 continue
             if other in seen:
                 continue
@@ -239,7 +275,7 @@ def impact(root, target, depth=2, limit=30, code=False, history=False):
                                records=declarations[other]))
             if len(result) >= limit:
                 break
+    ambiguous.extend(i for i in sorted(seen) if re.fullmatch(REQUIREMENT, i) and len(declarations[i]) > 1)
     return dict(target=target, records=declarations[target], related=result, limit_reached=len(result) == limit,
-                errors=errors, freshness=freshness, code=code, history=history, ambiguous=[i for i in sorted(seen)
-                if re.fullmatch(REQUIREMENT, i) and len(declarations[i]) > 1],
-                note="Advisory paths only. Check status and source. Missing links never prove absence of impact.")
+                errors=errors, freshness=freshness, code=code, history=history, ambiguous=ambiguous[:limit],
+                note="Advisory paths only. Check status and source. Missing links never prove absence of impact.", **extra)

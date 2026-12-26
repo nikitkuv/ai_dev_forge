@@ -6,7 +6,7 @@ import sqlite3
 
 from forge_core import (ForgeError, archived_backlog_rows, backlog_rows, canonical, digest,
                         git_status, inventory, load_yaml, sections, task_context, text, within)
-from forge_graph import IDENT, REQUIREMENT, dependencies, project_settings
+from forge_graph import IDENT, REQUIREMENT, dependencies, impact, project_settings
 from forge_lifecycle import ACTIVE_STATES, GATE_BY_STATUS, evidence_check, task_sequence
 from forge_records import cell_id
 
@@ -74,6 +74,20 @@ def packet(root, task, stage=None, role="orchestrator", budget=9000, offset=0, c
         result["follow_up"].append("review-packet " + name)
     if stage == "start" and role == "orchestrator":
         result["follow_up"].append("task-start-check " + name)
+    if not offset and stage in ("start", "implementation", "review", "testing"):
+        try:
+            report = impact(root, task, depth=3, limit=6, code=True)
+            hints = report["analysis"]
+            engines = report["code_index"]["engines"]
+            result["navigation"] = dict(
+                files=hints["files"], functions=[f'{r["id"]}#L{r["line"]}' for r in hints["definitions"]],
+                callers=[row["id"] for row in hints["callers"]], tests=[row["path"] for row in hints["tests"]],
+                documents=[r["path"] for r in hints["documents"] if r["path"] != name],
+                incomplete=bool(report["errors"] or hints["truncated"] or hints["unindexed"]
+                                or engines.get("unavailable") or engines.get("imports-only")),
+                follow_up=f"impact {task} --code --depth 3")
+        except (ForgeError, OSError, sqlite3.Error, ValueError) as exc:
+            result["navigation"] = {"incomplete": True, "error": str(exc)[:200]}
     return result
 
 
@@ -191,7 +205,7 @@ def architecture(root):
             if fnmatch.fnmatchcase(src, rule["from"]) and fnmatch.fnmatchcase(dst, rule["to"]):
                 findings.append({"source": src, "target": dst, "rule": rule})
     return dict(errors=errors, findings=findings, checked_edges=len(edges), rules=len(rules),
-                scope="Advisory tracked Python and relative JS/TS imports. Dynamic imports may be missing.")
+                scope="Advisory local Python, relative JS/TS and optional Go imports. Dynamic imports may be missing.")
 
 
 def doctor(root):

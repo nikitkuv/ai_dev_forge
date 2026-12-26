@@ -25,7 +25,7 @@ For external planner/reviewer transport prefer `forge.py role --compact` with th
 
 Status transitions are mechanical edits: after each gate decision, execute it through `transition task <TASK-path> --to <status>` (preview first, then apply the reviewed token) instead of editing frontmatter or the Workflow State block by hand. The helper checks enums, transition legality and single-writer invariants; it never decides the gate.
 
-Use `context --task TASK-ID --for implementer|reviewer|tester` when assembling the corresponding assignment. Page with `--offset` until complete, check absent sections, and pass linked evidence and Review Packet separately. For any recorded FAILED or insufficient result stop and resolve it.
+Use `context --task TASK-ID --for implementer|reviewer|tester` when assembling the corresponding assignment. Use first-page `navigation` pointers to select relevant callers, tests and docs. For review check `impact --changed` against the approved diff baseline and exclude unrelated changes. Verify candidates against source and keep all required checks. Page with `--offset` until complete, check absent sections, and pass linked evidence and Review Packet separately. For any recorded FAILED or insufficient result stop and resolve it.
 
 ## Start the TASK
 

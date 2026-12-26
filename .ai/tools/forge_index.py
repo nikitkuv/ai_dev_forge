@@ -16,7 +16,7 @@ from forge_core import (ARCHIVE_PATH, ForgeError, archive_records, backlog_rows,
                         digest, frontmatter, within)
 
 INDEX_PATH = ".ai/local/index.db"
-SCHEMA_VERSION = 4  # Includes section records and derived navigation edges.
+SCHEMA_VERSION = 5  # Includes explicit code references and file-level syntax facts.
 INVENTORY_ROOTS = ["execution/planned", "execution/active", "execution/paused", "execution/completed",
                    "investigations", "intents"]
 KIND_BY_TYPE = {"task": "TASK", "investigation": "INV", "intent": "INT", "epic_plan": "PLAN"}
