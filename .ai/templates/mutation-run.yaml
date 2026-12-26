@@ -9,7 +9,7 @@ campaign:
   batch_id: null
   purpose: null # initial | retry | verification | refresh
   predecessor_run_ids: []
-  full_batch_selection: null # Exact completed selection for full verification/refresh.
+  full_batch_selection: null # Copy approved selection only after proving full execution, including pilot.
 
 run:
   outcome: null
@@ -48,11 +48,18 @@ baseline:
   failed: null
   duration_seconds: null
 
+quality:
+  selection_evidence: null # collected tests, target execution and mutated import path
+  classification_evidence: null # backend mapping, failure samples and controls
+  representative: null # true | false
+  limitations: null # explain timeout/error, unknowns or bias
+
 results:
   generated: null
   killed: null
   survived: null
-  no_coverage: null
+  no_coverage: null # 0 only when measured
+  no_coverage_reason: null # required text when not measured, e.g. "Cosmic Ray adapter lacks coverage data"
   timeout: null
   invalid_or_error: null
   duration_seconds: null

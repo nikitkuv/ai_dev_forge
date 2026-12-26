@@ -98,3 +98,6 @@ versions:
   "4.18.0":
     notes:
       - Sync all adapters before planning. Without groups.planning the new roles inherit the existing epic-planner override. External roles use the provider's corresponding agent settings, including reviewer.
+  "4.19.0":
+    notes:
+      - Sync mutation roles and skills. Preserve mutation history. Before the next execution add test_mapping and scope.pilot_required to older plans and approve the revised selection. Use explicit null with no_coverage_reason for unavailable coverage.

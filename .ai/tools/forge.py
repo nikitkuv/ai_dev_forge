@@ -43,6 +43,9 @@ def parser():
     c = sub.add_parser("mutation-plan", help="Show the planned selection and check recorded user approval")
     c.add_argument("campaign", help="Campaign YAML path relative to the project root")
     c.add_argument("--check-approval", action="store_true")
+    c.add_argument("--batch", help="Check pilot readiness before dispatching this approved batch")
+    c = sub.add_parser("mutation-metrics", help="Compute ratios for compatible disjoint completed runs")
+    c.add_argument("runs", nargs="+", help="Project-relative MUT YAML paths")
     c = sub.add_parser("context", help="Compact metadata inventory; no model invocation")
     c.add_argument("--task", metavar="TASK-ID", help="Return the named TASK, its Epic and acceptance criteria")
     c.add_argument("--offset", type=int)
@@ -330,8 +333,14 @@ def main(argv=None):
     elif args.command == "rules":
         result = rules_check(root)
     elif args.command == "mutation-plan":
-        from forge_mutation import mutation_plan
-        result = mutation_plan(load_yaml(root, args.campaign), args.check_approval)
+        from forge_mutation import dispatch_plan, mutation_plan
+        campaign = load_yaml(root, args.campaign)
+        if args.batch and not args.check_approval:
+            raise ForgeError("--batch requires --check-approval")
+        result = dispatch_plan(root, campaign, args.batch) if args.batch else mutation_plan(campaign, args.check_approval)
+    elif args.command == "mutation-metrics":
+        from forge_mutation import run_metrics
+        result = run_metrics([load_yaml(root, path) for path in args.runs])
     elif args.command == "validate":
         result = validate(root, args.project)
         if args.adapters:

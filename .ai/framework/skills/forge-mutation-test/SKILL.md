@@ -21,6 +21,8 @@ For resume/return/closure, reconstruct the campaign, linked run records and rele
 
 ## Allocate and persist every attempt
 
+Complete the per-path test_mapping and scope.pilot_required check in section 2 before approval. Compare callers, cross-component suites and CI selection. Resolve omissions and explain actual test gaps. Include the mapping and expected collection in the runner packet.
+
 Before the baseline, discuss the exact files, tests, exclusions, shared dependencies, ordered batch selectors, backend/version/commands and budgets with the user. Follow the schema-2 plan discussion and decision recording in `.ai/framework/mutation-testing.md`. Run `forge.py mutation-plan <campaign-path> --check-approval` before dispatch, compare the packet to that batch and stop on mismatch. Resume unchanged approved work within its remaining budget. Revised plans return to the user.
 
 For a new run, lazily create `quality/mutation-testing/registry.yaml` from the framework template and `runs/` only when absent. Allocate the next monotonic `MUT-NNNN` without reusing gaps. Stage the registry update and new run record together, preserving every required field even when setup or execution later fails. Agents never edit these records; the orchestrator owns atomic writes.
@@ -30,9 +32,10 @@ Do not create a Markdown report. Keep raw backend artifacts untracked by default
 ## Run the fast mechanical stage
 
 1. If a separately approved backend configuration or reproducible command is unavailable, record `SETUP REQUIRED` and the exact missing capability. Do not install a package or edit dependency/configuration files; setup requires a separate user-authorized repository change.
-2. Build a complete Mutation Run Packet and invoke `mutation-runner` at fast tier.
+2. Add `--batch <batch-id>` to the approval check for every dispatch. Build a complete Mutation Run Packet and invoke `mutation-runner` at fast tier.
 3. Validate the returned run ID, fingerprint checks, commands, exit evidence, metrics, artifact paths and checksums. Malformed or mismatched output makes the attempt `INCONCLUSIVE`; do not infer missing values.
-4. Atomically update the same run record with baseline, outcome, normalized metrics, artifact retention and `analysis.status`.
+4. Apply section 4 of the process. Atomically record baseline, outcome, quality evidence, normalized metrics, artifact retention and `analysis.status`. Unknown no_coverage requires null and no_coverage_reason. Use mutation-metrics for derived ratios. Withhold strength claims and ordinary closure for nonrepresentative runs.
+5. At a required pilot checkpoint record pilot_review with observed cost, projection and reliability checks. Only proceed on a current representative first batch and a recorded proceed decision. Stop for revision or blockers even if other batches are authorized.
 
 Metrics-only is the default. Without explicit analysis authorization, set `analysis.authorized: false` and `analysis.status: not_requested`, present the compact metrics, persist the record, and stop without invoking a strong model.
 

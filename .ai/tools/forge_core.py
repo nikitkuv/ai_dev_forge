@@ -875,14 +875,12 @@ def conformance_errors(root, contracts, *, include_mutation_history=True):
         data = load_yaml(root, "quality/mutation-testing/registry.yaml")
         if data.get("schema_version") != 1:
             errors.append("Mutation registry schema_version must be 1")
-        runs = data.get("runs") or []
-        identities = [run if isinstance(run, str) else run.get("id") for run in runs]
-        if any(not identity for identity in identities) or len(identities) != len(set(identities)):
-            errors.append("Mutation registry requires unique non-empty MUT identities")
-        numbers = [int(re.search(r"(\d+)$", identity).group(1)) for identity in identities if identity]
+        from forge_mutation import campaign_errors, registry_run_ids
+        identities = registry_run_ids(data, errors)
+        numbers = [int(identity[4:]) for identity in identities]
         next_id = data.get("next_id")
         if next_id:
-            if not re.fullmatch(r"MUT-\d+", str(next_id)):
+            if not re.fullmatch(r"MUT-\d{4,}", str(next_id)):
                 errors.append("Mutation registry next_id must be a MUT identity")
             elif numbers and int(re.search(r"(\d+)$", next_id).group(1)) <= max(numbers):
                 errors.append("Mutation registry next_id must exceed every retained identity")
@@ -893,8 +891,7 @@ def conformance_errors(root, contracts, *, include_mutation_history=True):
                 errors.append(f"Missing mutation run record: {identity}")
         for identity in sorted(on_disk - set(identities)):
             errors.append(f"Unregistered mutation run record: {identity}")
-        from forge_mutation import campaign_errors
-        errors.extend(campaign_errors(root, data))
+        errors.extend(campaign_errors(root, data, identities))
     return errors
 
 
