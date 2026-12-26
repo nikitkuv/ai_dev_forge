@@ -1,6 +1,8 @@
 """Campaign recovery/closure checks against temporary project records."""
 import copy
+import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -10,7 +12,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / ".ai/tools"))
 from forge_core import ForgeError, conformance_errors
-from forge_mutation import campaign_errors, mutation_plan
+from forge_mutation import campaign_errors, dispatch_plan, mutation_metrics, mutation_plan, run_metrics
 
 
 class CampaignTests(unittest.TestCase):
@@ -169,6 +171,183 @@ class CampaignTests(unittest.TestCase):
                         results=dict(generated=1, killed=0, survived=1, no_coverage=0,
                                      timeout=0, invalid_or_error=0, candidates=["m1"]),
                         analysis={"status": "not_requested"})
+
+    def test_unknown_coverage_preserves_known_candidates_for_all_objectives(self):
+        original = copy.deepcopy(self.campaign)
+        for objective, outcome in (("metrics_only", "metrics_collected"), ("audit", "analyzed"),
+                                   ("hardening", "verified")):
+            with self.subTest(objective=objective):
+                self.campaign = copy.deepcopy(original)
+                self.prepare_closure(objective, outcome)
+                self.run["results"].update(no_coverage=None, no_coverage_reason="Cosmic Ray did not measure")
+                if objective != "metrics_only":
+                    self.run["analysis"].update(status="skipped_no_candidates", authorized=True)
+                    self.assertIn("skipped despite", " ".join(self.check()))
+                    self.run["analysis"].update(status="completed", analyzed_candidates=1,
+                                                analyzed_candidate_ids=["m1"])
+                self.assertEqual(self.check(), [])
+                self.run["results"].update(killed=1, survived=0, candidates=[])
+                if objective != "metrics_only":
+                    self.run["analysis"] = dict(authorized=True, status="skipped_no_candidates")
+                self.assertEqual(self.check(), [])
+
+    def test_invalid_or_unexplained_counts(self):
+        self.prepare_closure("metrics_only", "metrics_collected")
+        for change in (dict(no_coverage=None), dict(no_coverage=None, no_coverage_reason=" "),
+                       dict(no_coverage_reason="not measured"), dict(no_coverage=False),
+                       dict(no_coverage=-1), dict(timeout=None), dict(generated=2), dict(killed=True)):
+            with self.subTest(change=change), self.assertRaises(ForgeError):
+                mutation_metrics([dict(self.run["results"], **change)])
+        del self.run["results"]["no_coverage"]
+        self.assertIn("Missing no_coverage", " ".join(self.check()))
+
+    def test_ratios_pool_counts_and_propagate_unknowns(self):
+        self.prepare_closure("metrics_only", "metrics_collected")
+        first = self.run["results"]
+        other = dict(generated=7, killed=3, survived=0, timeout=1, invalid_or_error=1, no_coverage=2)
+        pooled = mutation_metrics([first, other])
+        self.assertEqual((pooled["kill_rate"], pooled["survival_rate"], pooled["mutation_score"]),
+                         (0.75, 0.25, 0.5))
+        self.assertEqual((pooled["no_coverage_rate"], pooled["timeout_rate"], pooled["error_rate"]),
+                         (0.25, 0.125, 0.125))
+        first.update(no_coverage=None, no_coverage_reason="unavailable")
+        pooled = mutation_metrics([first, other])
+        self.assertEqual(pooled["kill_rate"], 0.75)
+        for key in ("no_coverage", "mutation_score", "no_coverage_rate"):
+            self.assertIsNone(pooled[key])
+        empty = mutation_metrics([dict(first, generated=0, survived=0)])
+        self.assertIsNone(empty["kill_rate"])
+        self.assertIsNone(empty["timeout_rate"])
+        self.run["tool"] = self.campaign["tool"]
+        retry = dict(self.run, id="MUT-0002")
+        with self.assertRaisesRegex(ForgeError, "distinct batches"):
+            run_metrics([self.run, retry])
+
+    def add_mapping(self):
+        self.campaign["scope"]["pilot_required"] = len(self.campaign["batches"]) > 1
+        for batch in self.campaign["batches"]:
+            selection = batch["selection"]
+            selection["test_mapping"] = {
+                path: dict(test_paths=selection["test_paths"], evidence="caller and CI inventory")
+                for path in selection["production_paths"]}
+        self.campaign["authorization"]["plan_hash"] = mutation_plan(self.campaign)["plan_hash"]
+
+    def test_mapping_and_pilot_before_dispatch(self):
+        self.prepare_plan()
+        self.add_mapping()
+        self.campaign["status"] = "running"
+        dispatch_plan(self.root, self.campaign, "B001")
+        with self.assertRaisesRegex(ForgeError, "Pilot"):
+            dispatch_plan(self.root, self.campaign, "B002")
+        self.campaign["pilot_review"] = dict(run_id=self.run["id"], decision="proceed", evidence="controls OK")
+        self.run["campaign"]["full_batch_selection"] = self.campaign["batches"][0]["selection"]
+        self.run.update(tool=self.campaign["tool"], baseline={"outcome": "passed"}, run={"outcome": "BLOCKED"},
+                        quality=dict(representative=True, selection_evidence="trace", classification_evidence="logs"),
+                        results=dict(generated=1, killed=1, survived=0, no_coverage=0, timeout=0, invalid_or_error=0))
+        self.write("runs/MUT-0001.yaml", self.run)
+        with self.assertRaisesRegex(ForgeError, "completed current run"):
+            dispatch_plan(self.root, self.campaign, "B002")
+        self.run["run"]["outcome"] = "COMPLETED"
+        self.write("runs/MUT-0001.yaml", self.run)
+        dispatch_plan(self.root, self.campaign, "B002")
+        self.campaign["budget"]["consumed_execution_seconds"] = 300
+        with self.assertRaisesRegex(ForgeError, "exhausted"):
+            dispatch_plan(self.root, self.campaign, "B002")
+        mapping = self.campaign["batches"][0]["selection"]["test_mapping"]
+        mapping["a.py"]["test_paths"] = ["outside.py"]
+        with self.assertRaisesRegex(ForgeError, "test_mapping"):
+            mutation_plan(self.campaign)
+        mapping.clear()
+        with self.assertRaisesRegex(ForgeError, "test_mapping"):
+            mutation_plan(self.campaign)
+
+    def test_representative_measurement_required_for_new_plans(self):
+        self.prepare_closure("metrics_only", "metrics_collected")
+        self.add_mapping()
+        self.run["tool"] = self.campaign["tool"]
+        self.run["campaign"]["full_batch_selection"] = self.campaign["batches"][0]["selection"]
+        self.assertIn("representative", " ".join(self.check()))
+        self.run["quality"] = dict(representative=False, selection_evidence="trace", classification_evidence="logs")
+        self.assertIn("representative", " ".join(self.check()))
+        self.run["quality"]["representative"] = True
+        self.run["results"].update(generated=2, timeout=1)
+        self.assertIn("limitations", " ".join(self.check()))
+        self.run["quality"]["limitations"] = "One isolated timeout"
+        self.assertEqual(self.check(), [])
+        self.run["tool"] = dict(self.campaign["tool"], version="other")
+        self.assertIn("differ from the approved plan", " ".join(self.check()))
+        self.run["tool"] = self.campaign["tool"]
+        self.run["campaign"]["full_batch_selection"] = None
+        self.assertIn("full approved batch", " ".join(self.check()))
+
+    def test_analysis_cannot_substitute_or_pad_candidate_ids(self):
+        self.prepare_closure("audit", "analyzed")
+        self.run["analysis"].update(status="completed", authorized=True, analyzed_candidates=2,
+                                    analyzed_candidate_ids=["m1", "extra"])
+        self.assertIn("unrecorded candidates", " ".join(self.check()))
+        self.run["results"].update(generated=2, no_coverage=1, candidates=["m1", {"id": "extra"}])
+        self.assertEqual(self.check(), [])
+        self.run["results"]["candidates"] = ["m1", "m1"]
+        self.assertIn("missing from", " ".join(self.check()))
+
+    def test_new_audit_unknown_coverage_cli_and_classification(self):
+        self.prepare_closure("audit", "analyzed")
+        self.add_mapping()
+        self.run["tool"] = self.campaign["tool"]
+        self.run["campaign"]["full_batch_selection"] = self.campaign["batches"][0]["selection"]
+        self.run["quality"] = dict(representative=True, selection_evidence="trace", classification_evidence="logs")
+        self.run["results"].update(generated=5, killed=4, no_coverage=None, no_coverage_reason="not instrumented")
+        self.run["analysis"].update(status="completed", authorized=True, analyzed_candidates=1,
+                                    analyzed_candidate_ids=["m1"])
+        self.assertIn("classified finding", " ".join(self.check()))
+        self.run["analysis"]["findings"] = [dict(candidate_id="m1", classification="wrong_test_selection")]
+        self.assertIn("corrected measurement", " ".join(self.check()))
+        self.run["analysis"]["findings"] = [dict(candidate_id="m1", classification="likely_equivalent")]
+        self.assertEqual(self.check(), [])
+        output = subprocess.check_output([sys.executable, str(ROOT / ".ai/tools/forge.py"), "--root",
+                                          str(self.root), "mutation-metrics",
+                                          "quality/mutation-testing/runs/MUT-0001.yaml"])
+        summary = json.loads(output)
+        self.assertEqual(summary["kill_rate"], 0.8)
+        self.assertIsNone(summary["no_coverage"])
+        self.assertIsNone(summary["mutation_score"])
+
+    def test_retries_cannot_inflate_current_measurements(self):
+        self.prepare_closure("metrics_only", "metrics_collected")
+        self.add_mapping()
+        batch = self.campaign["batches"][0]
+        self.run["tool"] = self.campaign["tool"]
+        self.run["campaign"]["full_batch_selection"] = batch["selection"]
+        self.run["quality"] = dict(representative=True, selection_evidence="trace", classification_evidence="logs")
+        retry = dict(self.run, id="MUT-0002", campaign=dict(self.run["campaign"], purpose="retry",
+                     predecessor_run_ids=[self.run["id"]]))
+        self.registry.update(next_id="MUT-0003", runs=[self.run["id"], retry["id"]])
+        self.write("runs/MUT-0002.yaml", retry)
+        batch["run_ids"].append(retry["id"])
+        batch["current_run_ids"].append(retry["id"])
+        self.assertIn("disjoint split evidence", " ".join(self.check()))
+        batch["current_run_ids"] = [retry["id"]]
+        self.campaign["closure"]["evidence_refs"] = [retry["id"]]
+        self.assertEqual(self.check(), [])
+
+    def test_predecessors_cannot_cross_batches_or_point_forward(self):
+        self.registry.update(next_id="MUT-0003", runs=["MUT-0001", "MUT-0002"])
+        self.campaign["batches"][1]["run_ids"] = ["MUT-0002"]
+        other = dict(self.run, id="MUT-0002", campaign=dict(self.run["campaign"], batch_id="B002",
+                     purpose="retry", predecessor_run_ids=["MUT-0001"]))
+        self.write("runs/MUT-0002.yaml", other)
+        self.assertIn("MUT-0002: invalid predecessor", " ".join(self.check()))
+        self.campaign["batches"][1]["run_ids"] = []
+        self.campaign["batches"][0]["run_ids"].append("MUT-0002")
+        other["campaign"]["batch_id"] = "B001"
+        self.write("runs/MUT-0002.yaml", other)
+        self.run["campaign"]["predecessor_run_ids"] = ["MUT-0002"]
+        self.assertIn("MUT-0001: invalid predecessor", " ".join(self.check()))
+
+    def test_malformed_registry_ids_report_errors_without_crashing(self):
+        self.registry["runs"].extend([None, {"id": []}, "BAD"])
+        self.check()
+        self.assertIn("MUT identities", " ".join(conformance_errors(self.root, {})))
 
     def test_metrics_closure_requires_successful_current_measurements(self):
         self.prepare_closure("metrics_only", "metrics_collected")

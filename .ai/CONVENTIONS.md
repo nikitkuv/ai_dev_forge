@@ -102,6 +102,8 @@ Investigations are evidence history, not target product or architecture truth an
 
 ## Independent mutation testing
 
+New plans map every production selection to relevant tests. Review a bounded pilot before costly, uncertain or multi-batch execution. Ordinary closure requires representative measurements. Use `mutation-metrics` for derived ratios. An unmeasured `no_coverage` stays null with `no_coverage_reason`.
+
 The complete campaign process is defined in `.ai/framework/mutation-testing.md`. New audits use `MTC-NNNN` campaigns containing ordered, exact batches and durable return points; actual executions retain separate `MUT-NNNN` IDs. Default policy is `audit_first`; `batch_then_fix` supports incremental approved remediation. The planning target is 200 mutants per batch where backend selection permits, with one batch for small scopes and explicit finite budgets. A campaign grant can cover its remaining unchanged batches without repeated permission.
 
 Campaign registry keys are optional for existing run-only history. Campaign state, analyzed/remaining candidate identities, approved work links, verification attempts and objective-specific closure survive new sessions. Completed development work returns to fresh mutation verification and then the remaining queue; it does not close the campaign. Default metrics-only, explicit analysis/remediation authority, and lifecycle independence remain unchanged. See the campaign template for fields and the process for stale inputs, partial results, exceptions and cancellation.

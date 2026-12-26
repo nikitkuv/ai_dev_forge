@@ -6,6 +6,28 @@ Provide reproducible, explicitly requested mutation-testing audits of existing t
 
 ## Requirements
 
+### Requirement: Establish representative mutation evidence
+New campaign plans SHALL map each production selection to relevant tests with evidence from callers and suite discovery. The runner SHALL check actual collection and isolated imports against a clean control. Multi-batch, costly or uncertain executions SHALL start with a bounded first batch and require a recorded proceed decision backed by representative pilot evidence and a remaining cost estimate before further dispatch.
+
+#### Scenario: An installed copy masks mutations
+- **WHEN** a passing suite loads the original package instead of the mutated copy
+- **THEN** the measurement is inconclusive and cannot support ordinary closure or pilot continuation
+
+#### Scenario: A worker cannot collect tests
+- **WHEN** unrelated mutants fail with the same missing dependency
+- **THEN** the runner records infrastructure errors, stops systematic failures and excludes them from kills
+
+### Requirement: Preserve unavailable coverage and comparable metrics
+Every generated mutant SHALL be accounted for once. A kill SHALL require a mutant-specific test failure. Unmeasured no_coverage SHALL be null with a nonblank no_coverage_reason. Ordinary closure SHALL still require complete evidence for known candidates under analyzed objectives.
+
+#### Scenario: A backend has no coverage instrumentation
+- **WHEN** a completed representative run reports eight kills, two survivors and no coverage measurement
+- **THEN** kill_rate is 0.8, mutation_score and no_coverage_rate are unknown, and audit closure requires both survivors
+
+#### Scenario: Batches have unequal sizes
+- **WHEN** compatible disjoint counts are pooled
+- **THEN** ratios use summed counts, zero denominators yield null and any unmeasured coverage propagates to coverage-dependent ratios
+
 ### Requirement: Discuss and approve the concrete execution plan
 Before starting the baseline the orchestrator SHALL discuss the exact proposed files, tests, inputs, exclusions, backend selectors and commands, ordered batches and resource limits with the user. Approval SHALL identify both the user decision and the specific plan. Existing approval SHALL carry across unchanged batches. A revised plan SHALL return to the user before execution.
 

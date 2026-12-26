@@ -22,6 +22,10 @@ function validateRecord(record) {
   if (!Array.isArray(record.scope.production_paths) || !Array.isArray(record.scope.test_paths)) return false;
   if (!record.fingerprint.base_revision || !record.fingerprint.scoped_diff_hash) return false;
   for (const key of ["generated", "killed", "survived", "no_coverage", "timeout", "invalid_or_error"]) {
+    if (key === "no_coverage" && record.results[key] === null) {
+      if (typeof record.results.no_coverage_reason !== "string" || !record.results.no_coverage_reason.trim()) return false;
+      continue;
+    }
     if (!Number.isInteger(record.results[key]) || record.results[key] < 0) return false;
   }
   if (!record.analysis.authorized && record.analysis.status !== "not_requested") return false;
@@ -89,6 +93,9 @@ test("record validation accepts reproducible metrics-only history and rejects ma
     disposition: { status: "none", references: [] }
   };
   assert.equal(validateRecord(valid), true);
+  const unknown = { ...valid.results, no_coverage: null };
+  assert.equal(validateRecord({ ...valid, results: unknown }), false);
+  assert.equal(validateRecord({ ...valid, results: { ...unknown, no_coverage_reason: "not measured" } }), true);
   assert.equal(validateRecord({ ...valid, id: "TASK-001" }), false);
   assert.equal(validateRecord({ ...valid, results: { ...valid.results, survived: -1 } }), false);
   assert.equal(validateRecord({ ...valid, analysis: { authorized: false, status: "completed", source_fingerprint: "def", budget: 1, remaining_candidates: 0 } }), false);

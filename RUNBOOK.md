@@ -195,6 +195,17 @@ Skill `forge-mutation-test` требует exact scope, fingerprint, коман�
 
 Отложенный анализ того же `MUT-0007` не повторяет campaign. Mutation run не меняет Backlog, Epic/TASK status, gates или development evidence.
 
+До согласования плана составьте `selection.test_mapping` для каждого пути. Проверьте вызывающий код, интеграционные тесты и фильтры CI. Сверьте фактически собранные тесты и путь импортированного модуля с планом. Для нескольких партий, дорогого запуска или неизвестной стоимости сначала выполните небольшую первую партию. Зафиксируйте в `pilot_review` причины сбоев, прогноз времени и решение. Перед каждой партией запускайте `mutation-plan <путь-к-кампании> --check-approval --batch B001`, подставляя её ID.
+
+Если Cosmic Ray не выдаёт данные о покрытии, в секции `results` укажите
+
+```yaml
+no_coverage: null
+no_coverage_reason: "Cosmic Ray не измерял выполнение мутированных строк"
+```
+
+Для расчёта используйте `python .ai/tools/forge.py mutation-metrics quality/mutation-testing/runs/MUT-0007.yaml`. Например, при 8 обнаруженных и 2 выживших мутантах `kill_rate` равен 80%, а `mutation_score` при неизвестном покрытии остаётся `null`. Сбой окружения не засчитывается как обнаружение. При систематических ошибках или неверной выборке тестов обычное закрытие невозможно. [Правила классификации и расчёта](.ai/framework/mutation-testing.md).
+
 ## 14. Adapter sync
 
 Используйте `forge-sync-adapters` после изменения neutral agents/skills, model mappings, `.ai/custom/router-shared.md` или framework release. Skill показывает collision diff, пересоздаёт adapters, проверяет `AGENTS.md`, `@AGENTS.md` импорт, OpenCode agents, skills parity и обновляет `.ai/framework.lock`. `.ai/integrations/` не является render input.

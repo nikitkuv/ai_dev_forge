@@ -13,6 +13,7 @@ authorization:
   analysis_ref: null
   remediation_refs: []
 scope:
+  pilot_required: null # true for multiple batches, costly or uncertain runs
   production_paths: []
   test_paths: []
   dependency_inputs: []
@@ -38,9 +39,19 @@ budget:
 batches: []
 # Each batch: id (B001...), selection (production_paths, test_paths, exclusions,
 # backend_selector), status (pending/running/partial/measured/analyzed/closed/deferred),
+# Include selection.test_mapping for every production path, for example
+# test_mapping:
+#   src/a.py:
+#     test_paths: [tests/test_api.py]
+#     evidence: "API tests exercise a via service; checked callers and CI suites"
 # stale (boolean), run_ids, current_run_ids, remaining_selection,
+# split_evidence (proof of complete disjoint parts when multiple current runs),
 # finding_refs (run_id + candidate_id), work_refs, verification_rounds,
 # exceptions (reason + decision_ref). Do not count overlapping attempts twice.
+pilot_review:
+  run_id: null # first batch attempt
+  decision: null # proceed | revise | stop
+  evidence: null # collection, import path, outcomes, projected cost vs remaining budget
 findings: []
 # Each finding: run_id, candidate_id, batch_id, classification, disposition
 # (pending/no_change/deferred/fix_requested/verified/accepted_risk), rationale,

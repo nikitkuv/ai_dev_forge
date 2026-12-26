@@ -117,7 +117,7 @@ EPIC-001  TASK-001  BUG-001  ADR-001  INV-0001  INT-0001  MUT-0001
 | `balanced` | `gpt-6.2-sol`, `low` | `sonnet`, `high` |
 | `fast` | `gpt-6-luna`, `medium` | `haiku`, `high` |
 
-В Codex `investigator`, `solution-architect`, `epic-planner` и `security-auditor` по умолчанию получают `gpt-6.3-astra` и наследуют `high` от `strong`. Проект может переопределить defaults. Скрытая замена tier запрещена. В режиме `native_subagents` Claude Code агенты получают override `effort: high`. `.ai/framework.lock` хранит hashes neutral sources и generated outputs.
+В Codex `investigator`, `solution-architect`, `epic-planner` и `security-auditor` по умолчанию получают `gpt-6.3-astra` и наследуют `high` от `strong`. Для `reviewer` в Codex по умолчанию заданы `gpt-6.3-astra` и `medium`. Проект может переопределить defaults. Скрытая замена tier запрещена. В режиме `native_subagents` Claude Code агенты получают override `effort: high`. `.ai/framework.lock` хранит hashes neutral sources и generated outputs.
 
 ## Оркестратор и субагенты
 
@@ -229,6 +229,8 @@ Severity описывает последствия, priority задаётся п
 `forge-mutation-test` запускается по явному запросу и не зависит от Epic/TASK. Forge не устанавливает backend автоматически. Не меняет Backlog, lifecycle, gates, acceptance или commit permissions. Fast `mutation-runner` выполняет baseline и mutation backend, возвращает normalized metrics; отсутствие backend даёт `SETUP REQUIRED`. По умолчанию metrics-only; strong `mutation-analyzer` вызывается только после отдельного разрешения при наличии candidates и положительного budget. Каждая попытка получает `MUT-NNNN` в `quality/mutation-testing/`. Remediation — только отдельным решением пользователя.
 
 ### Мутационные кампании и возврат после исправлений
+
+Для каждой партии Forge сверяет карту тестов с фактическим запуском и проверяет, что тесты используют мутированную копию. Перед дорогим прогоном, при неизвестной стоимости или нескольких партиях нужен пилот с проверкой достоверности и бюджета. Сбой инфраструктуры не засчитывается как обнаруженная мутация. Если инструмент не измеряет `no_coverage`, Forge сохраняет `null` и причину. Формулы и пример приведены в [методике](.ai/framework/mutation-testing.md) и [руководстве](RUNBOOK.md#13b-standalone-mutation-testing).
 
 Полный нормативный процесс: [`.ai/framework/mutation-testing.md`](.ai/framework/mutation-testing.md). Кампания `MTC-NNNN` хранит цель, область, порядок пачек, бюджет, находки, ссылки на согласованные исправления и точку продолжения. Каждый фактический прогон, включая перепроверку, получает отдельный `MUT-NNNN`; очередная порция анализа прежнего актуального результата обновляет тот же MUT.
 

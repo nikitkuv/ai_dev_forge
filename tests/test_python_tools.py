@@ -318,7 +318,8 @@ class AdapterModelResolution(Repository):
         outputs, _ = adapters.render(self.root / ".ai", self.root)
         expected = {
             ("gpt-6.3-astra", "high"): ("investigator", "solution-architect", "epic-planner", "security-auditor"),
-            ("gpt-6.2-sol", "high"): ("reviewer", "mutation-analyzer"),
+            ("gpt-6.3-astra", "medium"): ("reviewer",),
+            ("gpt-6.2-sol", "high"): ("mutation-analyzer",),
             ("gpt-6.2-sol", "low"): ("implementer", "epic-validator", "fuzzer"),
             ("gpt-6-luna", "medium"): ("context-collector", "documentation-researcher", "mutation-runner", "tester"),
         }
@@ -580,7 +581,7 @@ class AdapterModelResolution(Repository):
         self.assertEqual(len(rows), len(manifest["subagents"]))
         cells = self.matrix_row(matrix, "reviewer")
         self.assertEqual(cells[1], "strong")
-        self.assertIn("gpt-6.2-sol / high", cells[2])
+        self.assertIn("gpt-6.3-astra / medium", cells[2])
         self.assertIn("opus / high", cells[3])
         self.assertIn("example/strong", cells[4])
 

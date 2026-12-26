@@ -24,6 +24,18 @@ If size/cost is unknown, start with a small explicit component as a pilot; keep 
 
 Persist ordered batch IDs, exact selections, exclusions and reasons before execution. New batches append stable IDs; do not renumber old ones. A changed partition preserves previous attempts and records replaced/remaining selections. Scope expansion or a budget increase requires authority beyond the original grant. Record finite campaign execution time, per-run timeout/workers, analysis candidate budget and maximum verification rounds. Exhaustion pauses the campaign with exact remaining work; it never means completion.
 
+### Verify test selection before approval
+
+For each batch expand directory selectors into a file inventory. Trace public entry points, callers, re-exports, shared fixtures, integration/contract suites and CI filters across the repository. Compare the proposed tests with all relevant suites, including tests outside the component. Record every production selector in `selection.test_mapping` with selected `test_paths` and `evidence` explaining the exercised behaviors, discovery sources and any omissions. For directory keys retain the file-level comparison in the evidence. A green baseline alone cannot establish completeness.
+
+Distinguish a missing test in the repository from an existing test omitted by the selector. Record genuine gaps even when the broadest relevant suite leaves code uncovered. If a relevant suite is omitted or applicability is unknown, revise the plan within authority or pause for a scope decision. Never quietly widen the selection. Repeat the comparison after test, fixture, dependency or selector changes.
+
+### Pilot checkpoint
+
+Set `scope.pilot_required` for every new plan. Use `true` for multiple batches, unknown cost, a new or changed execution setup, or a costly run (above the 200-mutant target or projected to consume most of the budget). Use `false` only for a small, known-cost single batch with demonstrated setup. Plan a small representative first batch using the real commands, isolation, test selection and operators. Split off a disjoint remainder before approval. If there is no supported bounded selector, stop and discuss a smaller scope or a bounded feasibility check. A truncated run cannot substitute for a completed pilot.
+
+Charge the pilot to the budget. Before dispatching the rest, persist `pilot_review.run_id`, `decision` and `evidence`. Check actual collection, import path, clean control, failure samples, suspicious outcomes and elapsed time. Project remaining runtime from observed throughput, setup overhead and remaining mutants, with uncertainty for different suites. Choose `proceed` only for representative evidence within budget, `revise` for selection, setup or estimate changes, or `stop` for a blocker. Persist the checkpoint even across sessions. A pass needs no additional authorization under an unchanged approved plan. Repeat after material setup changes. Include the pilot once if still current.
+
 ### Discuss the proposed files with the user
 
 The orchestrator presents the proposed plan in chat before starting even the baseline. Explain why each production selection and test suite belongs in scope, which shared inputs affect freshness, what is excluded, the backend version and commands, batch order, objective, policy and cumulative limits. Ask for corrections or approval and wait. A request to investigate or to choose files opens this discussion. If the user already approved this exact plan in the conversation, use that decision once for all its batches.
@@ -31,6 +43,8 @@ The orchestrator presents the proposed plan in chat before starting even the bas
 For new campaigns use the schema-2 template. Run `python .ai/tools/forge.py mutation-plan quality/mutation-testing/campaigns/MTC-NNNN.yaml` to see the exact plan and hash. After agreement, store the user's decision reference in `authorization.execution_ref` and its matching hash in `authorization.plan_hash`. Before each baseline/backend dispatch, run the same command with `--check-approval`, check remaining budget and match the packet to the approved batch. When the plan changes, present the changes and bind the next decision to the revised hash. Execution counters, findings and checkpoint updates leave approval intact. With missing setup, record the blocker and resume planning when the commands are known.
 
 Existing standalone runs and completed schema-1 campaigns retain their history. Before a new execution in an open schema-1 campaign, preserve its IDs and progress, populate the schema-2 plan and bind approval for the remaining execution. Deferred analysis of prior evidence needs only the existing analysis authorization and freshness checks.
+
+For dispatch add `--batch B001` (substitute the actual ID) to `--check-approval`. This checks the selected ID and the pilot decision for subsequent batches. Existing schema-2 history retains its approval projection. Before further execution with an older plan, record the mapping and pilot requirement and bind the revised plan. Never invent retrospective measurements.
 
 ## 3. Durable records and checkpoints
 
@@ -61,9 +75,45 @@ Only explicit user direction resumes a user-paused campaign. A cancelled/complet
 
 Run the ordinary baseline first. Check the exact scoped fingerprint before baseline, before mutation and after mutation. A failure blocks the batch; changed inputs make the attempt inconclusive. The runner never edits tracked tests or production code and does not stop just because it encounters its first survivor. Finish the authorized batch unless time, cancellation or another execution failure stops it. Partial output is retained with completed and unexecuted selections; it never counts as full batch coverage. Resume remaining selections only if the backend proves what is left; otherwise rerun the batch and supersede overlapping results in aggregation.
 
-Persist generated/killed/survived/no-coverage/timeout/invalid-error separately, with backend score semantics. A timeout is not proof of a killed mutant. An unexpected zero-mutant run needs a recorded explanation, not a claim of adequate test strength.
+### Establish what ran
+
+Compare collected test IDs, counts, skips and deselections against the mapping. Run the unmutated control in the same isolated layout, interpreter, environment, working directory and command as the mutants. Verify the resolved module points to the intended copy (watch for installed packages, caches and worker reuse). Check target execution with traces, coverage or a known exercised control. Save compact evidence in `quality.selection_evidence`. Empty collection, wrong imports, baseline instability or unexplained differences block execution. A genuine lack of coverage with correct selection is a finding.
+
+### Classify using execution evidence
+
+Preserve raw backend statuses, exit codes, test IDs, failure phase and diagnostic samples. Record the adapter mapping and control comparisons in `quality.classification_evidence`. Assign each generated mutant once. A nonzero process exit or a backend label alone cannot establish a kill.
+
+| Outcome | Required evidence |
+| --- | --- |
+| `killed` | A selected test detects a behavioral change by assertion or a reproducible exception caused by the mutant. The same test passes on the clean control. A setup/import exception qualifies only when that behavior is explicitly tested and the mutant causes the tested failure. |
+| `survived` | The intended suite passed against the active mutant and there is no positive evidence of non-execution. Without coverage instrumentation, reachability remains unknown. |
+| `no_coverage` | Instrumentation demonstrates that the mutated location was not executed. Separate these mutants from survivors. Never infer this from a pass. |
+| `timeout` | The individual mutant exceeded its limit. A timeout is not proof of a killed mutant. A campaign deadline leaves unfinished work. |
+| `invalid_or_error` | Invalid mutation, harness crash, collection/configuration failure, missing dependency, worker/resource error or ambiguous failure without causal evidence. |
+
+Replay ambiguous cases on clean and mutated copies under the same conditions within budget. A shared failure, flaky result or unresolved attribution cannot count as a kill. Stop on repeated unrelated tracebacks across mutants, including implausibly fast mass kills. Preserve the affected IDs and reclassify from evidence or mark the attempt `INCONCLUSIVE`.
+
+### Decide whether the result is representative
+
+Set `quality.representative` explicitly. Reject a strength claim for stale, partial or mismatched inputs, omitted relevant suites, unexplained zero mutants, no decisive outcomes, systematic harness failures, irreconcilable counts or evidence that timeout/error exclusions bias a component or operator. Inspect extreme scores, uniform failure signatures, clustered errors and anomalous durations against controls before accepting them. Document isolated exclusions and their impact in `quality.limitations`. If bias cannot be ruled out, set false, retain diagnostics and pause for correction or explicit exceptions. Never rank suites or report a representative score from such evidence. Unknown coverage alone limits coverage claims and need not invalidate observed test outcomes.
+
+### Normalize and report
+
+Record `results.no_coverage: null` with a nonblank `results.no_coverage_reason` when unavailable (for example, a Cosmic Ray adapter without per-mutant coverage). Only a measured absence is zero. Keep all other counts as nonnegative integers. With unknown coverage, passes stay in survived and the other outcomes must still account for every generated mutant. Analyze known survivors and explicit candidate IDs, without synthesizing uncovered candidates or claiming none exist.
+
+Use `python .ai/tools/forge.py mutation-metrics <run.yaml> [<run.yaml> ...]` for ratios. Supply one current completed run per distinct batch after verifying disjoint selections, comparable inputs and identical semantics. For split evidence reconcile disjoint mutant IDs first. Sum counts before division. With G generated, K killed, S survived, N uncovered, T timeout and E invalid/error, require G = K + S + N + T + E when measured. Report:
+
+- `kill_rate` = K/(K+S), `survival_rate` = S/(K+S).
+- Forge `mutation_score` = K/(K+S+N), `no_coverage_rate` = N/G.
+- `timeout_rate` = T/G and `error_rate` = E/G.
+
+Zero denominators yield null. If any N is unknown, pooled N and both N-dependent ratios are null. Return fractions, display percentages rounded only at presentation, show counts and limitations alongside scores. Preserve `backend_reported_score` and its definition separately. Never silently remove likely-equivalent candidates.
+
+### Analyze current candidates
 
 For authorized analysis, select only current surviving/no-coverage/configured candidates. Use `(run_id, candidate_id)` identities; never assume backend IDs remain stable across revisions. Prioritize critical paths, then mutation classes. Record analyzed IDs and exact remaining IDs, plus each analysis slice and consumed budget, in the same run. Subsequent slices exclude already analyzed candidates. Missing retained normalized evidence or a changed scoped fingerprint blocks reuse. Do not restart the backend just to analyze another slice of current evidence.
+
+If analysis discovers `wrong_test_selection`, mark the affected result nonrepresentative, inspect other batches sharing that selector and return to selection review. Correct the measurement before ordinary closure. Do not propose new tests until existing relevant suites have been accounted for.
 
 Classify candidates using the existing analyzer classes. Group related actionable gaps into behavioral scenarios; do not create one Task per mutant. `likely_equivalent` remains a reasoned hypothesis; `unresolved` needs investigation or an explicit deferred/accepted-risk decision. A surviving mutant is not automatically a product defect. Analysis-budget exhaustion retains the exact queue and pauses; do not silently skip candidates to claim a complete audit.
 
@@ -86,6 +136,10 @@ Create a new MUT verification attempt for the repaired batch with a fresh baseli
 Under `batch_then_fix`, once the batch has current verification and every finding is verified or explicitly dispositioned, return to the FIRST unfinished batch in persisted order (or a stale earlier batch), not to the start of the whole campaign. Under `audit_first`, verify affected batches after the consolidated fixes. Prior fixes do not erase the queue in either policy.
 
 ## 7. Close honestly
+
+For plans with `scope.pilot_required` (including false), retain the executed commands and version in each run. After proving full execution, copy the approved selection including test_mapping into `campaign.full_batch_selection` for every complete batch, including the pilot. For disjoint completed parts instead, leave this field null and record `batch.split_evidence` with the exact IDs, union and overlap checks. Never combine a full attempt with a retry. Predecessors must be earlier runs of the same campaign and batch. On plan changes keep historical links and supersede obsolete evidence explicitly.
+
+For audit and hardening the analyzed ID set must exactly match unique normalized candidate IDs. Store one compact `analysis.findings` entry per candidate with candidate_id and classification, even when grouping the follow-up work. An all-uncovered batch with verified selection is informative. A batch consisting only of timeouts and errors is not. Project conformance validates the recorded structure. The orchestrator must inspect the evidence itself for completeness, cause, freshness and disjointness.
 
 For schema-2 hardening, record each analyzed test gap under the same run and candidate identity in the campaign findings. For each approved repair, retain the behavioral verification mapping and current verification run IDs. The successful verification/refresh run names the original run among its predecessors and records the exact completed batch selection in `campaign.full_batch_selection`. Populate this field only after the runner demonstrates full coverage. Check the persisted records through project conformance before reporting verified closure.
 

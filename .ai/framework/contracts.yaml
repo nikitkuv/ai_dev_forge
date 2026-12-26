@@ -161,6 +161,10 @@ mutation_testing:
     execution_plan: discuss_exact_selection_and_commands_before_baseline
     approval_evidence: [execution_ref, plan_hash]
     preflight_command: mutation-plan --check-approval
+    dispatch_batch_argument: --batch
+    test_mapping: every_production_path_with_tests_and_evidence
+    pilot_required_for: [multiple_batches, expensive_run, uncertain_cost_or_setup]
+    ordinary_closure_requires: representative_current_measurements
     finite_cumulative_budgets_required: true
     continue_authorized_batches: true
     resume_cursor: persisted_batch_and_candidate_ids
@@ -176,6 +180,7 @@ mutation_testing:
     - repository_root
     - source_scope
     - test_scope
+    - test_mapping
     - exclusions
     - base_revision
     - scoped_fingerprint
@@ -190,6 +195,9 @@ mutation_testing:
     fingerprint_checks: [before_baseline, before_mutation, after_mutation]
     write_policy: runtime_artifacts_only
     normalized_metrics: [generated, killed, survived, no_coverage, timeout, invalid_or_error, duration, backend_reported_score]
+    unknown_no_coverage: explicit_null_with_no_coverage_reason
+    derived_metrics_command: mutation-metrics
+    kill_evidence: reproducible_mutant_specific_test_failure
     forbidden: [tool_installation, tracked_source_edits, tracked_test_edits, apply_mutant, lifecycle_edits, development_work_creation, agent_spawning]
   analyzer:
     model_tier: strong
