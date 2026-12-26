@@ -153,7 +153,7 @@ test("dual-platform generation declares both mutation roles and portable skill",
     assert.match(generation, new RegExp(`\\.claude/agents/${id}\\.md`));
     assert.match(codexRouter, new RegExp(id));
   }
-  assert.match(generation, /seventeen portable `SKILL\.md` files/);
+  assert.match(generation, /all portable `SKILL\.md` files listed in the manifest/);
   assert.match(sync, /Generate no `\.ai\/integrations\/` or `quality\/mutation-testing\/` content/);
 });
 
