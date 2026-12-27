@@ -42,6 +42,8 @@ def parser():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root", default=".", help="Target project root; never bootstraps it")
     sub = p.add_subparsers(dest="command", required=True)
+    from forge_autonomy import register as register_autonomy
+    register_autonomy(sub)
     c = sub.add_parser("mutation-plan", help="Show the planned selection and check recorded user approval")
     c.add_argument("campaign", help="Campaign YAML path relative to the project root")
     c.add_argument("--check-approval", action="store_true")
@@ -262,7 +264,10 @@ def main(argv=None):
     if (getattr(args, "offset", None) is not None and args.offset < 0 or
             getattr(args, "limit", None) is not None and args.limit <= 0):
         raise ForgeError("offset must be non-negative and limit positive")
-    if args.command in ("next", "architecture", "doctor"):
+    if args.command == "autonomy":
+        from forge_autonomy import execute
+        result = execute(root, args)
+    elif args.command in ("next", "architecture", "doctor"):
         from forge_context import architecture, doctor, queue
         result = queue(root, args.limit) if args.command == "next" else (doctor(root) if args.command == "doctor" else architecture(root))
     elif args.command == "context":

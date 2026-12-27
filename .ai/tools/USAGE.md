@@ -1,6 +1,183 @@
 # Local Python automation
 
-Use the helper without reading its source. Read only the section relevant to the operation. All paths are relative to `--root` (default current directory). Helpers never call a model except explicit `role`. Read-only helpers never write. Mutating helpers execute only explicitly requested, already-approved transitions through preview/apply with backup journals and rollback; they never decide, infer, or replace a gate. No helper establishes user approval or acceptance.
+Use the helper without reading its source. Read only the section relevant to the operation. Project paths are relative to `--root` (default current directory). Only explicit `role` and `autonomy run` commands call models. Interactive helpers never infer approval. Live delivery requires a separately reviewed policy and records delegated decisions.
+
+## Autonomous delivery
+
+The foreground runner handles a single Epic, an ordered batch or a continuous Backlog queue. Bootstrap
+remains interactive. Run only on a trusted development machine or in a restricted environment with trusted
+projects, harnesses and checks. Each invocation gets a separate local Git clone with no origin. The clone
+separates working files but cannot isolate credentials, network access or other files accessible to the OS
+account. The dispatcher checks the visible diff after each role. Ignored build files are outside that audit.
+No automatic commit, push or merge. Changes, journal and completed records stay in the reported checkout.
+
+Create a trusted YAML file outside the repository. Provide an actual decision reference, future UTC deadline,
+available provider, exact editable paths, commands for every unfinished TASK and three sets of Epic checks.
+Use executable argv arrays. Check commands run as your OS account. Do not include secrets. Edit this example
+to match the approved plan, including independent acceptance scenarios and reproducible fuzzing.
+
+```yaml
+provider: codex
+decision_ref: decision-007
+expires_at: "2027-01-03T08:00:00Z"
+max_sessions: 30
+timeout_seconds: 3600
+epics:
+  EPIC-007:
+    tasks:
+      TASK-041:
+        production: [src/export.py]
+        supporting: [tests/test_export.py]
+        checks: [[python, -m, pytest, tests/test_export.py]]
+    validation: [[python, -m, pytest], [python, -m, ruff, check, .]]
+    fuzzing: [[python, scripts/fuzz_export.py, "--seed", "12"]]
+    acceptance: [[python, scripts/check_export_scenarios.py]]
+    # Optional permission for one extra Task within the same scope and checks:
+    # remediation_from: TASK-041
+```
+
+```sh
+python .ai/tools/forge.py autonomy preview --policy ../delivery.yaml
+python .ai/tools/forge.py autonomy run --policy ../delivery.yaml --bootstrap-confirmed --preview PREVIEW_TOKEN
+```
+
+Inspect the *live* preview before running. It binds the source snapshot, selected roles and commands, Epic
+order, scope and grants. Use the same policy file for both commands. Review the list of untracked files too.
+Tracked files and nonignored untracked changes are copied, excluding disposable Forge files. The clone uses
+the working version of staged files and its own index. Ignored local configuration and virtual environments
+are not copied. Prepare dependencies in the launching environment. Linked files, submodules, unresolved
+conflicts and detached HEADs are unsupported. Use a short local state directory on Windows.
+
+The dispatcher starts a new CLI process per role using `codex exec`, `claude -p` or `opencode run`.
+The explicit live policy delegates direct role sessions in place of native nesting. Model tiers and approved
+cross-provider routes come from the project. Each client must already be on PATH, authenticated and able
+to run noninteractively. There is no automatic fallback or installation. A reported provider limit stops
+the whole run. A failed gate without extra repair scope records the proposed correction and stops.
+The optional repair inherits a single task's exact paths and checks after an independent scope assessment.
+The original accepted task is retained. A second failed Epic check stops for a decision.
+
+From another terminal in the **source project** use `autonomy status`, `autonomy history RUN_ID`,
+`autonomy pause RUN_ID`, `autonomy resume RUN_ID` or `autonomy stop RUN_ID` with the same CLI prefix.
+Pause waits for a checkpoint. Stop requests cancellation. Use `--after stage`, `--after task` or
+`--after epic` for a deferred stop. Keep the foreground process alive while paused. Wait for
+`state: stopped` before taking over at `observation.checkout`. Use the usual interactive resume workflow
+there. The original repository has not received the clone's changes. Inspect the diff before integrating.
+
+Use `autonomy report RUN_ID` for a compact summary of accepted tasks, completed Epics, retained candidates,
+failed checks, role sessions and questions. Reported token counts cover only clients returning usage data.
+Inspect the session history and the Epic's autonomous-journal.md before resolving open questions.
+
+If the dispatcher crashed, first verify all child processes have stopped and inspect the checkout.
+`autonomy recover RUN_ID --workers-stopped` closes the abandoned record only when the dispatcher no
+longer holds its OS lease. It never replays a partially executed command or accepts an unfinished task.
+
+### Preparing a policy
+
+Run `python .ai/tools/forge.py autonomy draft --provider codex --decision-ref decision-007 --output ../delivery.json`.
+Repeat `--epic EPIC-007` for each requested Epic. A draft never grants authority. The output must be new
+and outside the project. Review `needs_review`, the file classification, all argv arrays, budget and expiry.
+The helper uses Review Packet paths or simple paths in Planned Change Map and commands from
+`quality.task` and `quality.epic`. Optional project defaults in `autonomy.checks` use the keys `task`,
+`validation`, `fuzzing` and `acceptance`. Supply missing checks explicitly. Use argv arrays for Windows
+paths, quoted commands and placeholders. Do not select editable files as your only acceptance oracle.
+
+The default track comes from each TASK. Low-risk fast work needs focused checks and fresh orchestrator
+assurance. Risk flags, failed checks or loss of eligibility escalate to standard. The default repair budget
+is three failed attempts per issue. Set `autonomy.recovery.max_attempts_per_issue` in the project to change it.
+Use `takeover: true` only with explicit permission to reopen pending acceptance or restart final Epic
+validation. Existing exceptions and unresolved human objections require a manual decision. Paused lifecycle
+records require interactive resolution. A dispatcher pause never changes a TASK to PAUSED.
+
+For a PLANNED and READY Epic without a workspace replace its `tasks` mapping with a `planning` list.
+Supply one exact scope per planned Task. Independent role sessions propose objective, interfaces, risks,
+decomposition and Task details. An independent plan check must approve before Forge writes a plan and TASKs.
+The dispatcher allocates Task IDs. Agents cannot expand the approved file list or substitute commands.
+
+For a continuous run add the following to the top-level policy, with `epics: {}` if there is no prepared
+work. The optional `backlog` grant applies to **every** eligible unprepared Epic, including future rows.
+Use explicit Epic entries when that scope is too wide. For a plan that explicitly excludes fuzzing, use the
+approved alternative risk checks in the fuzzing list. A fresh applicability assessment must confirm the
+approved rationale, all final impacts of none, current aggregate, unchanged surface and alternative coverage.
+
+```yaml
+scope: continuous
+on_empty: wait
+backlog:
+  planning:
+    - production: [src/export.py]
+      supporting: [tests/test_export.py]
+      checks: [[python, -m, pytest, tests/test_export.py]]
+  validation: [[python, -m, pytest]]
+  fuzzing: [[python, scripts/fuzz_export.py]]
+  acceptance: [[python, scripts/check_export_scenarios.py]]
+```
+
+In continuous mode the Backlog order and dependencies govern admission. Explicit entries cover active and
+prepared Epics. Each newly selected Epic starts in a separate clone of the last successful checkout.
+If planning cannot resolve a local question or repair scope runs out, inspect `observation.skipped` for the
+retained candidate and reason. Dependents remain blocked. An already active Epic cannot be set aside this
+way. Integrity failures, permission errors, critical decisions, budget expiry and provider limits stop the run.
+The default `on_empty: stop` exits when the queue drains. With `wait` and a backlog grant the dispatcher
+waits without model calls for new rows appended to the Epic Roadmap table of **observation.checkout**.
+Append whole rows atomically. Other edits require a stop and a fresh preview. No automatic import from
+the original project. An explicit batch always stops on an unavailable entry.
+
+Optional `assessments` lists extra local evidence checks by context-collector, documentation-researcher,
+security-auditor, mutation-runner or mutation-analyzer. No extra network, mutation campaign or write rights
+are granted. Missing prerequisite work blocks the assessment. Use `transport: acp` for ACP v1 over stdio
+with an installed `codex-acp`, `claude-agent-acp` or `opencode acp`. The client creates a new session and
+requires the configured model and effort. Unsupported settings or permission prompts stop delivery.
+CLI is the default transport. Neither transport retries a provider limit.
+
+Claude Code may ask for approval to run a Task check even when it can edit assigned files. For an explicitly
+authorized Claude CLI run, `claude_check_permissions: true` adds [literal Bash rules](https://code.claude.com/docs/en/headless)
+only for that role's approved checks. Review `claude_check_rules` in the preview. Each argv element must be
+a simple literal word without spaces, shell operators or wildcards. The implementer and Task assurance get
+their Task checks. Epic evaluators get only their current stage commands. No shell rule is added for the reviewer.
+The option defaults to false and does not change installed client settings or override denials.
+
+## Autonomy shadow pilot
+
+These commands observe one approved Epic in a Git checkout. Interactive Bootstrap must already have passed.
+This pilot has no background worker, model calls, automatic acceptance, commits or project writes.
+Continue the existing interactive workflow. The observer records recommendations only when explicitly sampled.
+
+```sh
+python .ai/tools/forge.py autonomy preview --from current --scope single_epic
+python .ai/tools/forge.py autonomy start --shadow --bootstrap-confirmed --preview PREVIEW_TOKEN
+python .ai/tools/forge.py autonomy status
+python .ai/tools/forge.py autonomy observe RUN_ID
+python .ai/tools/forge.py autonomy observe RUN_ID --issue EXPORT --attempt fix1 --failed TC-03
+python .ai/tools/forge.py autonomy pause RUN_ID
+python .ai/tools/forge.py autonomy resume RUN_ID
+python .ai/tools/forge.py autonomy stop RUN_ID
+python .ai/tools/forge.py autonomy history RUN_ID
+```
+
+Replace PREVIEW_TOKEN and RUN_ID with the returned values. Preview chooses the current active Epic or
+the first eligible prepared Epic. Review the selected gate, next step, changed paths and branch. The token
+binds this snapshot. It grants no permissions. Start requires confirmation of prior interactive initialization.
+After a manual change use observe to take another sample. Status returns the last recorded sample.
+Pause suspends sampling. Resume refreshes the same Epic in the original worktree. Stop ends observation,
+including from pause. Observing an archived Epic ends that run without following the next Epic.
+
+To report a model limit manually in this pilot, use
+`python .ai/tools/forge.py autonomy limit RUN_ID --provider codex --kind subscription`.
+The provider is a short harness ID. Supported kinds are `subscription`, `rate_limit` and `billing`.
+Each ends the whole run immediately at the last observation. There is no waiting, model fallback,
+automatic retry or resume. Continue interactively or start a new run with a fresh preview.
+
+For a failed repair, provide a stable issue ID, a unique attempt ID and one or more failed scenario IDs.
+Keep the issue ID across replans. The observer detects repeated failure sets including A → B → A.
+The optional positive integer `autonomy.recovery.max_attempts_per_issue` in `.ai/project.yaml` defaults to 3.
+The budget applies within the shadow run. A block recommendation prevents further failed retries from being
+recorded for that issue. It never prevents manual work.
+
+One open shadow run is shared across worktrees of the same repository and OS user. The SQLite event log is
+under `ai-dev-forge/autonomy/<project-id>/runs.sqlite3` in LOCALAPPDATA on Windows or XDG_STATE_HOME
+(default `~/.local/state`) elsewhere. Status prints the absolute path. Keep this directory outside the
+project. History contains paths, hashes, decisions about the next step and supplied identifiers, so use
+short identifiers without secrets. No run files are stored in the checkout or subject to Forge cleanup.
 
 ## Local cleanup
 

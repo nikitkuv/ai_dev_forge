@@ -1,6 +1,6 @@
 framework:
   name: ai-dev-forge
-  version: 4.23.0
+  version: 5.0.0
   schema_version: 2
 
 adapters: [codex, claude, opencode]
@@ -60,6 +60,7 @@ skills:
   - forge-intake-external-work
   - forge-reprioritize-backlog
   - forge-prepare-epic
+  - forge-autonomy
   - forge-resume-development
   - forge-run-task
   - forge-complete-task

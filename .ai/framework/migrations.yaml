@@ -114,3 +114,6 @@ versions:
   "4.23.0":
     notes:
       - Sync tools and skills. The local search cache rebuilds on first use. Preserve existing navigation settings and historical findings. Verification binding and expiry are optional.
+  "5.0.0":
+    notes:
+      - Sync the router, skills and Python tools. Autonomous delivery is opt-in. Preserve existing manual gates, approved work and project settings. Do not initialize a run, install clients or create a delegation policy during migration.

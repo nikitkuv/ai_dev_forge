@@ -21,6 +21,29 @@ python_automation:
     grants_only: Task_Start
     never_grants: [Task_Acceptance, Epic_Start, Epic_Acceptance, Replan, commit, scope_expansion]
 
+autonomous_delivery:
+  default: disabled
+  bootstrap: interactive_only
+  activation: explicit_autonomy_run_with_policy_and_matching_preview
+  interactive_gates_unchanged: true
+  scopes: [single_epic, batch, continuous]
+  workspace: separate_local_clone
+  registry: user_state_outside_repository
+  role_execution: fresh_root_session_per_role
+  transports: [cli, acp]
+  delivery_tracks: [standard, fast]
+  planning: exact_authorized_slots_and_independent_check
+  on_empty: [stop, wait_for_appended_ready_rows]
+  late_takeover: explicit_revalidation_only
+  delegated_only_inside_run:
+    task: [approved_exact_paths, current_clean_review, passed_commands, independent_tester_passed, current_fingerprints]
+    fast_task: [low_risk, exact_scope, reproduced_checks, fresh_orchestrator_assurance, current_fingerprints]
+    epic: [all_tasks_done, validation_passed, fuzzing_passed, independent_scenarios_passed, fresh_evaluator_passed]
+    replan: explicit_remediation_from_once_per_epic_with_independent_scope_check
+  forbidden: [automatic_bootstrap, waive_checks, implicit_fallback, commit, push, merge, deploy]
+  provider_limit: stop_entire_run
+  terminal_resume: forbidden
+
 integration_contracts:
   source: .ai/framework/integrations/contracts.yaml
   optional_registry: .ai/integrations/

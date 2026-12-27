@@ -1,6 +1,7 @@
 """Bounded subprocesses, explicitly scoped check reuse, and local usage records."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 import json
 import math
 import re
@@ -124,9 +125,25 @@ def executable(command, env=None, cwd=None):
     path = Path(found).resolve()
     if path.suffix.lower() in (".cmd", ".bat"):
         # Avoid shell=True and shell interpolation of user prompts/arguments.
+        if path.stem.lower() == "claude":
+            native = path.parent / "node_modules/@anthropic-ai/claude-code/bin/claude.exe"
+            if native.is_file():
+                return [str(native)]
         entries = {"codex": "@openai/codex/bin/codex.js", "claude": "@anthropic-ai/claude-code/cli.js",
+                   "opencode": "opencode-ai/bin/opencode",
                    "npm": "npm/bin/npm-cli.js", "npx": "npm/bin/npx-cli.js"}
         entry = entries.get(path.stem.lower())
+        if path.stem.lower() in ("codex-acp", "claude-agent-acp"):
+            package = "@agentclientprotocol/" + path.stem.lower()
+            base = path.parent.parent if path.parent.name == ".bin" else path.parent / "node_modules"
+            manifest = base / package / "package.json"
+            if manifest.is_file():
+                binary = json.loads(manifest.read_text(encoding="utf-8"))["bin"]
+                script = (manifest.parent / (binary if isinstance(binary, str) else binary[path.stem.lower()])).resolve()
+                if script.is_relative_to(manifest.parent.resolve()) and script.is_file():
+                    if script.suffix == ".exe":
+                        return [str(script)]
+                    return executable("node", env) + [str(script)]
         script = path.parent / "node_modules" / entry if entry else None
         if script is None or not script.is_file():
             raise ForgeError(f"Unsupported command wrapper: {path}; configure a native executable")
@@ -137,7 +154,24 @@ def executable(command, env=None, cwd=None):
     return [str(path)]
 
 
-def run(argv, cwd, timeout=DEFAULT_CHECK_TIMEOUT, input_text=None, env=None, max_bytes=8 * 1024 * 1024):
+@contextmanager
+def _capture_output(observe):
+    if not observe:
+        with tempfile.TemporaryFile() as output:
+            yield output, None
+        return
+    # Separate file positions, with shared delete-on-close on Windows. Descendants
+    # can release inherited handles after the CLI has already reported a limit.
+    with tempfile.NamedTemporaryFile(prefix="forge-pipe-") as output:
+        flags = os.O_RDONLY
+        if os.name == "nt":
+            flags |= os.O_BINARY | os.O_TEMPORARY
+        with os.fdopen(os.open(output.name, flags), "rb") as reader:
+            yield output, reader
+
+
+def run(argv, cwd, timeout=DEFAULT_CHECK_TIMEOUT, input_text=None, env=None, max_bytes=8 * 1024 * 1024,
+        *, cancelled=None, observe_line=None):
     positive(timeout, "timeout")
     positive(max_bytes, "max_bytes")
     if not isinstance(argv, list) or not argv or not all(isinstance(a, str) and "\0" not in a for a in argv):
@@ -146,7 +180,7 @@ def run(argv, cwd, timeout=DEFAULT_CHECK_TIMEOUT, input_text=None, env=None, max
     env.setdefault("PYTHONIOENCODING", "utf-8")
     launch = executable(argv[0], env, cwd) + argv[1:]
     started = time.monotonic()
-    with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as error, tempfile.TemporaryFile() as incoming:
+    with _capture_output(observe_line) as (output, reader), tempfile.TemporaryFile() as error, tempfile.TemporaryFile() as incoming:
         incoming.write((input_text or "").encode())
         incoming.seek(0)
         process = subprocess.Popen(launch, cwd=cwd, env=env, stdin=incoming, stdout=output, stderr=error,
@@ -154,7 +188,19 @@ def run(argv, cwd, timeout=DEFAULT_CHECK_TIMEOUT, input_text=None, env=None, max
                                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
         reason = None
         try:
+            next_check = started
+            partial = b""
             while process.poll() is None:
+                if (cancelled or reader) and time.monotonic() >= next_check:
+                    next_check = time.monotonic() + 0.5
+                    if cancelled and cancelled():
+                        reason = "cancelled"
+                    if reader and not reason:
+                        chunk = reader.read(max_bytes + 1)
+                        if chunk:
+                            *lines, partial = (partial + chunk).split(b"\n")
+                            for line in lines:
+                                observe_line(line)
                 if time.monotonic() - started > timeout:
                     reason = "timeout"
                 elif os.fstat(output.fileno()).st_size + os.fstat(error.fileno()).st_size > max_bytes:

@@ -173,8 +173,8 @@ class PreviewTests(Repository):
         self.assertIn("already_current", self.finding_ids(result))
         self.assertIsNone(result["preview_token"])
         self.unstage()
-        major = active_version.split(".")[0]
-        self.stage(version=f"{major}.0.0", modify=False)
+        major = int(active_version.split(".")[0])
+        self.stage(version=f"{major - 1}.0.0", modify=False)
         result, _ = migration.preview_migrate(self.root)
         self.assertIn("downgrade_refused", self.finding_ids(result))
         self.unstage()
@@ -333,9 +333,32 @@ class ApplyTests(Repository):
         self.assertFalse((self.root / ".ai/local/migrate-transaction").exists())
         self.assertTrue((self.root / ".agents/skills/forge-migrate-framework/SKILL.md").exists())
 
+    def test_migration_4_23_to_5_preserves_manual_work_and_does_not_opt_in(self):
+        self.consumer()
+        self.stage(version="5.0.0", modify=False)
+        manifest = core.load_yaml(self.root, ".ai/framework/manifest.yaml")
+        manifest["framework"]["version"] = "4.23.0"
+        manifest["skills"].remove("forge-autonomy")
+        self.write(".ai/framework/manifest.yaml", core.canonical(manifest))
+        self.write(".ai/project.yaml", migration.update_yaml_text(
+            core.text(self.root, ".ai/project.yaml"), "version", "4.23.0"))
+        (self.root / ".ai/framework/skills/forge-autonomy/SKILL.md").unlink()
+        (self.root / ".ai/tools/forge_delivery.py").unlink()
+        adapters.apply(self.root, adapters.preview(self.root)[0]["preview_token"])
+        before = core.load_yaml(self.root, ".ai/project.yaml")
+        records = {p: core.text(self.root, p) for p in ("SPEC.md", "BACKLOG.md")}
+        result, _ = migration.preview_migrate(self.root)
+        self.assertTrue(result["passed"], result["findings"])
+        migration.apply_migrate(self.root, result["preview_token"])
+        self.assertEqual(core.load_yaml(self.root, ".ai/project.yaml"), {**before, "version": "5.0.0"})
+        self.assertEqual(records, {p: core.text(self.root, p) for p in records})
+        self.assertTrue((self.root / ".agents/skills/forge-autonomy/SKILL.md").is_file())
+        self.assertTrue((self.root / ".ai/tools/forge_delivery.py").is_file())
+        self.assertFalse(list(self.root.rglob("runs.sqlite3")))
+
     def test_migration_4_17_adds_matrix_without_decisions(self):
         shipped = str(core.load_yaml(ROOT, ".ai/framework/manifest.yaml")["framework"]["version"])
-        self.assertEqual(shipped, "4.23.0")
+        self.assertEqual(shipped, "5.0.0")
         entries = core.load_yaml(ROOT, ".ai/framework/migrations.yaml")["versions"]
         self.assertIn("4.17.0", entries)
         self.assertIn("4.18.0", entries)
@@ -344,6 +367,7 @@ class ApplyTests(Repository):
         self.assertIn("4.21.0", entries)
         self.assertIn("4.22.0", entries)
         self.assertIn("4.23.0", entries)
+        self.assertIn("5.0.0", entries)
         self.consumer()
         # Model a 4.16 consumer with tiers only, before per-agent settings existed.
         old = core.load_yaml(self.root, ".ai/project.yaml")

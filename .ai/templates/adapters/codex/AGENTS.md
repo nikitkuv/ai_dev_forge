@@ -4,17 +4,17 @@
 
 ## Authority and context
 
-The main session is the orchestrator: it owns user communication, routing, gates and canonical writes. Subagents report to it, never spawn agents or change lifecycle state. Use the documentation language in `.ai/project.yaml`; control instructions and IDs stay English.
+The main session orchestrates user communication, routing, gates and canonical writes. Subagents never spawn agents or change lifecycle state. Use `.ai/project.yaml` for documentation language. Keep control instructions and IDs English.
 
 Bootstrap: read `.ai/BOOTSTRAP.md`. Upgrade: read `.ai-next/MIGRATE.md`. For a named TASK run `python .ai/tools/forge.py context --task TASK-ID`. For work selection run `next` and verify Backlog and plan order. Use `impact FR-ID --code` for links or `query "<terms>" --expand` for terminology. Open #L pointers via `section <path> --line N`. Read selected TASK/plan sections, linked evidence and relevant Git changes.
 
-Canonical owners: SPEC = behavior; ARCHITECTURE = architecture; BACKLOG = Epic priority/readiness/status, dependencies and defects; ADR = decision; plan = Task order and Epic evidence; TASK = Task state/evidence; INV = research. Git supplies actual changes. History, caches and external systems are not authoritative. Report contradictions; do not silently reconcile them.
+Trust SPEC for behavior, ARCHITECTURE for design, BACKLOG for Epic state, order, dependencies and defects, ADR for decisions, plan for Task order and Epic evidence, TASK for state/evidence, INV for research and Git for changes. Report contradictions.
 
 Read linked records first. For unresolved history, run `forge.py query "<terms>" --kind INV,ADR,TASK,PLAN,BUG --workflow <skill>` before scanning directories or bulk-reading records. Verify matches in the source per `.ai/CONVENTIONS.md`.
 
 ## Python automation
 
-Use `.ai/tools/forge.py` directly and consult relevant `.ai/tools/USAGE.md` sections only. If unavailable, report it and use manual workflows without installing. Keep mechanical work local. Use context-collector only for unresolved interpretation. Pass exact scope, excerpts and fingerprints. Never truncate required evidence.
+Use `.ai/tools/forge.py` and relevant `.ai/tools/USAGE.md` sections. If unavailable, report it and work manually without installing. Keep mechanical work local. Use context-collector only for unresolved interpretation. Pass exact scope, excerpts and fingerprints. Never truncate required evidence.
 
 Reuse deterministic checks only with complete approved inputs, identical environment and intact passing logs. Never reuse RED, independent assurance, review judgment or Epic Validation. Keep evidence in TASK/plan. `.ai/local/` is temporary only. Project code, builds and tests must never depend on it. Store required assets in the project.
 
@@ -27,6 +27,8 @@ Never invent short caps (e.g. 30 min). Forge defaults to 6 h per check or extern
 If your timer killed a job, inspect logs and side effects. Resume or retry only the interrupted, safe, authorized command with more time. Keep both outcomes. Never replay a live job, retry a real failure to get green or bypass role gates. Investigate repeated timeouts before returning a blocker.
 
 ## Lifecycle and Git Gates
+
+Before manual writes check `autonomy status` when available. If a live run owns the checkout, use `forge-autonomy` for handoff.
 
 Require explicit approval for SPEC, ARCHITECTURE, BACKLOG, plans, ADR acceptance, Epic Start, Replan, Task Start, Task Acceptance and Epic Acceptance. Enums/transitions come from `.ai/framework/contracts.yaml`. Prior explicit authorization remains valid within scope; do not ask twice. A bounded Task Start grant must match `task-start-check` and ordinary dependencies/blockers/eligibility; it grants no acceptance, commit, Replan or Epic Start.
 
@@ -50,7 +52,7 @@ Explicitly invoke the matching bundled skill using platform-native syntax. When 
 
 - Bootstrap: `forge-bootstrap-new`, `forge-bootstrap-existing`.
 - Intake and priority: `forge-intake-feature`, `forge-intake-bug`, `forge-intake-external-work`, `forge-reprioritize-backlog`.
-- Execution: `forge-prepare-epic`, `forge-resume-development`, `forge-run-task`, `forge-complete-task`, `forge-complete-epic`.
+- Execution: `forge-prepare-epic`, `forge-resume-development`, `forge-run-task`, `forge-complete-task`, `forge-complete-epic`, `forge-autonomy`.
 - Diagnostics: `forge-investigate`, `forge-security-audit`, `forge-mutation-test`.
 - Confirm the mutation plan with the user before baseline.
 - Maintenance: `forge-migrate-framework`, `forge-check-framework`, `forge-sync-adapters`, `forge-consolidate-knowledge`.

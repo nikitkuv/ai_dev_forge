@@ -160,6 +160,16 @@ Skill `forge-complete-epic` переводит Epic в `VALIDATING` и вызы�
 
 После passing Epic Validation выполняется fuzzing gate. При approved `not applicable` оркестратор не вызывает fuzzer, если все итоговые Task impacts `none`, surface совпадает с планом, alternative risk coverage прошёл и fingerprint актуален; иначе вызывается read-only fuzzer. Результаты: `PASSED`, `NOT APPLICABLE`, `HARNESS REQUIRED`, `FINDINGS`. После изменений повторяются review, testing, Epic Validation и fuzzing. Epic Acceptance завершает Epic; следующий queued Epic не запускается автоматически.
 
+## Автономное выполнение и наблюдение
+
+После завершения всех шести этапов Bootstrap можно сказать «Подготовь автономный запуск с текущей задачи», «Приостанови прогон» или «После эпика передай работу мне». Навык `forge-autonomy` использует общие для всех платформ команды. Для черновика выполните `python .ai/tools/forge.py autonomy draft --provider codex --decision-ref decision-007 --output ../delivery.json`. Проверьте перечень `needs_review` и заполните недостающие данные. Черновик не запускает модели.
+
+В политике `scope: continuous` выбирает доступные эпики по Backlog. Разрешение `planning` охватывает подготовку одного эпика, а `backlog` задаёт общие пределы для новых неподготовленных эпиков. `on_empty: wait` оставляет процесс ждать добавления строк в Backlog текущей копии без вызовов модели.
+
+Для подготовленного эпика или пакета эпиков доступен [запуск по явно согласованной политике](.ai/tools/USAGE.md#autonomous-delivery). Сначала проверьте `python .ai/tools/forge.py autonomy preview --policy ../delivery.yaml`. Команда `autonomy run` запускает отдельные процессы ролей и проверок в локальной копии. Для управления из другого терминала в исходном проекте используйте `autonomy status`, `pause`, `resume` и `stop`. Лимит провайдера завершает прогон. После остановки результат находится по пути `observation.checkout`. Автоматического переноса правок в исходный проект нет.
+
+После интерактивного Bootstrap в Git-проекте можно проверить, какой следующий шаг предложит Forge. Команда `python .ai/tools/forge.py autonomy preview` ничего не записывает. [Инструкция к пилоту](.ai/tools/USAGE.md#autonomy-shadow-pilot) описывает наблюдение, историю попыток и остановку. Пользователь продолжает обычную работу и отдельно принимает задачи. [Архитектура автономного режима](docs/autonomous-mode.md) описывает также запланированные возможности.
+
 ## 12. Pause и resume
 
 Приостановка требует подтверждения: Epic/TASK получают `PAUSED`, каталог перемещается согласованно с Backlog. Продолжение — через `forge-resume-development` с явным разрешением.
