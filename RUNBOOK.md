@@ -296,6 +296,32 @@ python .ai/tools/forge.py architecture
 
 Для сравнения моделей выполните `python .ai/tools/forge.py evaluate`. Команда выдаст задания и образец записи. Измерения из независимых сеансов можно сравнить через `evaluate .ai/local/trials.json`. Автоматического запуска моделей и смены провайдера нет.
 
+<a id="forge-423"></a>
+## Как проверить накопленный опыт перед изменением
+
+Допустим, меняется формат конфигурации. Узнайте, какие выводы зависят от файла. Подставьте в следующие команды найденный ID.
+
+```text
+python .ai/tools/forge.py impact src/config.txt
+python .ai/tools/forge.py query "TASK-001#RF-01"
+python .ai/tools/forge.py knowledge-check "TASK-001#RF-01"
+python .ai/tools/forge.py query "config accepts" --kind INV,TASK --hybrid --contracts config
+```
+
+Для точной ссылки проверьте `resolution`. При `resolved` строка с `declares` указывает на владельца, `uses` на потребителя, `corrects` на уточнение. При `ambiguous`, `missing` или `incomplete` не выбирайте запись наугад. Обнаруженные исправления требуют чтения первоисточника. Даже при `unchanged` во втором списке последнего запроса может быть новое решение, меняющее поведение.
+
+Для ревью рабочего дерева используйте следующие команды.
+
+```text
+python .ai/tools/forge.py impact --changed --base HEAD
+python .ai/tools/forge.py knowledge-health --base HEAD
+python .ai/tools/forge.py knowledge-map "TASK-001#RF-01" --depth 3
+```
+
+Откройте `.ai/local/knowledge-map.html` в браузере. Выберите объект слева, затем переходите по входящим или исходящим связям. Без начального ID команда покажет общий обзор. Файл содержит локальные пути и идентификаторы. Пересоберите его после изменений, не добавляйте в Git.
+
+Для существующего проекта `navigation-suggest` предлагает пути и синонимы из доступных Git документов в `docs/`. Проверьте назначения и перенесите только нужные значения в `navigation` файла `.ai/project.yaml`. Команда не меняет настройки.
+
 <a id="forge-421"></a>
 ## Граф вызовов и проверка изменений
 

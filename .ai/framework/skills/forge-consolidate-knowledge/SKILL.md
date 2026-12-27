@@ -5,6 +5,8 @@ description: Review a user-selected Epic, record set or topic for reusable exper
 
 # Consolidate Knowledge
 
+For repository-wide review, use `knowledge-health` and optionally `--base <revision>` to surface new issues even when the total count stays flat. For a scoped review prefer `impact <path-or-ref>` and stay within the requested corpus. Read correction chains and current decisions. Conflicting statuses and duplicate text require judgment. An unavailable comparison is unknown.
+
 Run in the main orchestrator only. Invoke no generated subagents and no background tasks. Read CONVENTIONS.md, Evidence-backed knowledge. This skill reviews experience; it never grants implementation, acceptance, commit or instruction-edit authority.
 
 1. Resolve the requested Epic, record set or topic. Ask for scope only if absent and not inferable. Set a finite record budget (20 by default). Inventory pointers first; select relevant TASK/INV findings, plans, ADRs and Process Follow-up. Use query with `--workflow forge-consolidate-knowledge` when explicit links are insufficient. Report checked records and omitted candidates when the budget is exhausted; do not imply exhaustive review.

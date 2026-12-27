@@ -111,3 +111,6 @@ versions:
   "4.22.0":
     notes:
       - Sync the router, agents and launchers. New checks and external roles default to six hours. Review existing local check packets for obsolete self-imposed limits. Explicit budgets remain in force.
+  "4.23.0":
+    notes:
+      - Sync tools and skills. The local search cache rebuilds on first use. Preserve existing navigation settings and historical findings. Verification binding and expiry are optional.

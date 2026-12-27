@@ -330,6 +330,24 @@ Do not invent or auto-enable this grant. `task-start-check <path>` checks defini
 
 ## Evidence-backed knowledge and search measurements
 
+### Knowledge navigation in 4.23
+
+| Command | Result |
+|---|---|
+| `query "INV-0001#RF-01"` | Exact owner before consumers and corrections, with resolution across the full corpus before result filters. Check `resolution` and `via`. |
+| `knowledge-check "INV-0001#RF-01"` | Resolve from canonical files without SQLite. Missing or ambiguous references fail explicitly. Use a path and `--finding` as before for direct inspection. |
+| `impact src/config.txt` | `knowledge` includes explicit file dependencies and their consumers, evidence and corrections. Check `contracts`, coverage and truncation. |
+| `query "login expired" --hybrid --expand --contracts "session"` | Two questions, one reconciliation. The second searches SPEC and ADR across dates and areas. Check status and actual authority. Mutually exclusive with `--also`. |
+| `knowledge-health [--base HEAD] [--limit 50]` | Advisory issues. Git comparison reports new and resolved issue identities. A failed comparison is unknown. No checkout or changes to sources. |
+| `knowledge-map [ID-or-path] [--depth 3] [--limit 300]` | Replaces the disposable offline snapshot `.ai/local/knowledge-map.html`. Contains IDs and paths. No source bodies or remote requests. |
+| `navigation-suggest [--limit 30]` | Inspect Git-visible docs/ paths and explicit aliases. No automatic registration. |
+
+Hybrid mode uses reciprocal rank fusion per logical record. Sections and metadata use the selected term mode. Substrings and approximate candidates broaden recall when SQLite provides trigram. The first eligible query creates a local trigram cache. Inspect `via` and `trigram`. Scores only compare within the same engine. Identifiers and qualified symbols bypass approximate matching. Correct spelling is still required for short words. With incomplete coverage inspect the errors before relying on an empty result.
+
+Optional finding fields are documented in CONVENTIONS.md. Verification metadata is reported, never inferred. A digest covers the finding and declared evidence references. File contents must be listed in dependencies to be checked. A matching digest does not authenticate a verifier.
+
+In the framework repository run `python tests/benchmark_search.py` for the synthetic pilot. For a held-out project use `--root PROJECT --questions FILE` with a UTF-8 JSON array of triples such as `[["topic", "rounding", ["FR-012"]], ["absent", "unrelated", []]]`. Gold IDs are logical record owners. Compare recall, first hits, false positives and index size separately. Latency includes reconciliation and first-use costs. This script uses the project's disposable index. It does not measure agent quality or billed tokens.
+
 ```text
 python .ai/tools/forge.py knowledge-check execution/active/EPIC-001-example/tasks/TASK-001.md --finding RF-01
 python .ai/tools/forge.py query "migration rollback" --kind INV,ADR,TASK,PLAN,BUG --match any --workflow forge-prepare-epic
@@ -339,6 +357,8 @@ python .ai/tools/forge.py metrics
 `knowledge-check` is read-only and requires a canonical TASK/INV. It returns declared-input `unchanged`, `changed` or `unknown` verdicts, reasons, optional-field problems and additive correction pointers. It runs no stored commands. An unchanged verified finding is only a candidate: the orchestrator must assess evidence, assumptions and scope. Missing dependencies, unreadable sources and unobserved environment inputs remain unknown; unsupported findings are advisory and cannot become factual premises. See CONVENTIONS.md for `reusable_findings`, `knowledge_refs` and `correction_of` examples/ownership. Source identity survives Epic directory moves.
 
 Search defaults to literal all-term matching; `--match any` uses literal OR. Filters and exact BM25 ordering apply before limits. No embeddings or semantic recall are implied. CLI query attempts best-effort record isolated `search_query` events under `.ai/local/metrics/search/` with timestamp, known workflow ID (or unknown), matching mode, duration, known result count and success/error. No query text, source content, snippets, prompts or raw exceptions are stored. A telemetry failure warns on stderr and preserves the query outcome. `metrics.search` aggregates separately from role/task metrics, reporting unknown counts and zero-result rates. Manual searches and direct library calls are not measured; invocation counts do not establish reads, reuse or task quality. The index and metrics are disposable caches, never lifecycle evidence.
+
+For agent trials prepare fresh workspaces via `tests/evaluate_agent_knowledge.py --case moved-source --prepare DIR --variant B --navigation links`. Navigation is a manifest label. Run the matching tool revision and mode in independent sessions. Keep A/B/C fixed while varying legacy, links and hybrid. Pass the JSON array of measured trial manifests to `--compare-navigation FILE`. Pair cases, models, settings and repeat numbers. Include failures, cost of consolidation, tokens to first correct source read and harmful reuse. Missing metrics stay unknown. Neither harness launches models.
 
 ## Delivery checks and usage in 4.20
 

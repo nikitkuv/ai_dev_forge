@@ -30,6 +30,8 @@ Stop if source counts, IDs, or framework versions disagree.
 
 Create or update `.ai/project.yaml` from its template while preserving project-owned values.
 
+Merge the relevant navigation selections from Step 02 into `navigation.documents` and `navigation.aliases` when in scope. Use explicit project-relative Markdown paths under docs/ and only validated synonyms. Keep existing entries. Never register the survey output wholesale.
+
 Require:
 
 - both `platforms.codex.enabled` and `platforms.claude.enabled` to be `true`, and one explicit boolean `platforms.opencode.enabled`;

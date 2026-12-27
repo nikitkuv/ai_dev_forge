@@ -7,7 +7,11 @@ bodies. Standard library only; no model calls, no network, no embeddings."""
 from __future__ import annotations
 
 from contextlib import contextmanager
-from forge_graph import ROOT_DOCS, document_records, expanded_expression, extra_docs, links
+from forge_graph import ROOT_DOCS, document_records, expanded_expression, extra_docs, links, typed_links
+from forge_knowledge import REFERENCE, finding_items
+from collections import Counter
+import re
+import forge_search
 import os
 from pathlib import Path
 import sqlite3
@@ -16,7 +20,7 @@ from forge_core import (ARCHIVE_PATH, ForgeError, archive_records, backlog_rows,
                         digest, frontmatter, within)
 
 INDEX_PATH = ".ai/local/index.db"
-SCHEMA_VERSION = 5  # Includes explicit code references and file-level syntax facts.
+SCHEMA_VERSION = 6
 INVENTORY_ROOTS = ["execution/planned", "execution/active", "execution/paused", "execution/completed",
                    "investigations", "intents"]
 KIND_BY_TYPE = {"task": "TASK", "investigation": "INV", "intent": "INT", "epic_plan": "PLAN"}
@@ -47,12 +51,17 @@ def _open(root):
         conn.execute("CREATE INDEX IF NOT EXISTS records_kind ON records(kind)")
         conn.execute("""CREATE TABLE IF NOT EXISTS links(
                      path TEXT, source TEXT, target TEXT, relation TEXT,
-                     PRIMARY KEY(path, target, relation))""")
+                     PRIMARY KEY(path, source, target, relation))""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS findings(
+                     path TEXT, ref TEXT, status TEXT, line INTEGER, copies INTEGER,
+                     PRIMARY KEY(path,ref))""")
+        conn.execute("CREATE INDEX IF NOT EXISTS finding_ref ON findings(ref)")
         try:
             conn.execute("CREATE VIRTUAL TABLE IF NOT EXISTS records_fts USING fts5(text, id UNINDEXED)")
         except sqlite3.OperationalError as exc:
             raise ForgeError(f"Search index unavailable: this SQLite build lacks FTS5 ({exc}); "
                              "canonical files and workflows are unaffected") from exc
+        forge_search.setup(conn)
         conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('schema_version', ?)", (str(SCHEMA_VERSION),))
         conn.execute("SELECT count(*) FROM records").fetchone()
         conn.commit()
@@ -83,7 +92,7 @@ def _record(path, ident, kind, body, subject=None, area=None, status=None, outco
     sha = digest(canonical(fields).encode())
     return {"path": path, "sha256": sha,
             "fts_rowid": int(digest(path.encode())[:15], 16), **{key: value for key, value in fields.items() if key != "body"},
-            "text": f"{subject or ''}\n{body}".strip()}
+            "body": body, "text": f"{subject or ''}\n{body}".strip()}
 
 
 def _frontmatter_record(path, content):
@@ -101,12 +110,14 @@ def _frontmatter_record(path, content):
     if not ident:
         raise ForgeError(f"Record lacks id/epic_id frontmatter: {path}")
     refs = {key: meta[key] for key in ("research_refs", "promoted_to", "sources") if meta.get(key)}
-    return _record(path, str(ident), kind, content,
+    record = _record(path, str(ident), kind, content,
                    subject=(meta.get("subject") if isinstance(meta.get("subject"), str) else None) or _first_heading(content),
                    area=meta.get("area") if isinstance(meta.get("area"), str) else None,
                    status=meta.get("status") or meta.get("document_status"),
                    outcome=meta.get("outcome"), created_at=meta.get("created_at"), updated_at=meta.get("updated_at"),
                    epic_id=meta.get("epic_id"), refs=canonical(refs) if refs else None)
+    record["meta"] = meta
+    return record
 
 
 def _backlog_records(root, name, content):
@@ -203,14 +214,25 @@ def _plan(root, conn):
 def _write(conn, fresh, removed):
     for path in set(removed) | set(fresh):
         conn.execute("DELETE FROM links WHERE path = ?", (path,))
+        conn.execute("DELETE FROM findings WHERE path = ?", (path,))
+        forge_search.discard(conn, path)
     for path in removed:
         row = conn.execute("SELECT fts_rowid FROM records WHERE path = ?", (path,)).fetchone()
         if row:
             conn.execute("DELETE FROM records_fts WHERE rowid = ?", (row[0],))
         conn.execute("DELETE FROM records WHERE path = ?", (path,))
     for record in fresh.values():
-        conn.executemany("INSERT INTO links VALUES(?,?,?,?)",
-                         [(record["path"], record["id"], target, kind) for target, kind in links(record)])
+        path, ident, meta = record["path"], record["id"], record.get("meta", {})
+        edges = {(ident, target, kind) for target, kind in links(record)}
+        if record["kind"] in ("TASK", "INV", "INT", "PLAN", "ADR"):
+            edges.update(typed_links(ident, meta))
+            counts = Counter(key for key, _ in finding_items(meta))
+            for ref, item in dict(finding_items(meta)).items():
+                line = forge_search.finding_line(record["body"], item["id"])
+                conn.execute("INSERT INTO findings VALUES(?,?,?,?,?)",
+                             (path, ref, str(item.get("status", "")), line, counts[ref]))
+        conn.executemany("INSERT INTO links VALUES(?,?,?,?)", [(path, *edge) for edge in sorted(edges)])
+        forge_search.insert(conn, record)
         conn.execute("""INSERT OR REPLACE INTO records(path, id, kind, subject, area, status, outcome,
                         created_at, updated_at, epic_id, refs, source_sha256, sha256, fts_rowid)
                         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
@@ -283,7 +305,7 @@ def _match_expression(query_text, match="all"):
     return (" AND " if match == "all" else " OR ").join(f'"{token}"' for token in tokens)
 
 
-def query(root, query_text, kinds=None, area=None, since=None, limit=20, match="all", expand=False):
+def query(root, query_text, kinds=None, area=None, since=None, limit=20, match="all", expand=False, hybrid=False):
     """Ranked pointers into canonical files; never bodies, never a judgment."""
     if kinds is not None and not kinds:
         raise ForgeError("Empty --kind filter")
@@ -293,10 +315,11 @@ def query(root, query_text, kinds=None, area=None, since=None, limit=20, match="
     if expand:
         expression = expanded_expression(root, query_text, match)
     with _reconciled(root) as (conn, freshness):
-        return _rank(conn, freshness, query_text, expression, kinds, area, since, limit, match, expand)
+        return _rank(conn, freshness, query_text, expression, kinds, area, since, limit, match, expand, hybrid)
 
 
-def query_pair(root, first, second, kinds=None, area=None, since=None, limit=20, match="all", expand=False):
+def query_pair(root, first, second, kinds=None, area=None, since=None, limit=20, match="all", expand=False, hybrid=False,
+               contracts=False):
     """Two distinct questions, one corpus reconciliation, one CLI observation."""
     if kinds == [] or type(limit) is not int or limit < 1:
         raise ForgeError("Expected valid kinds and positive result limit")
@@ -304,15 +327,17 @@ def query_pair(root, first, second, kinds=None, area=None, since=None, limit=20,
     if expand:
         expressions = [expanded_expression(root, term, match) for term in (first, second)]
     with _reconciled(root) as (conn, freshness):
-        answers = [_rank(conn, freshness, term, expr, kinds, area, since, limit, match, expand)
-                   for term, expr in zip((first, second), expressions)]
+        answers = [_rank(conn, freshness, first, expressions[0], kinds, area, since, limit, match, expand, hybrid),
+                   _rank(conn, freshness, second, expressions[1], ["SPEC", "ADR"] if contracts else kinds,
+                         None if contracts else area, None if contracts else since, limit, match, expand, hybrid)]
     return dict(freshness=freshness, returned=sum(a["returned"] for a in answers),
-                answers=[{"query": a["query"], "results": a["results"]} for a in answers],
+                answers=[{k: a[k] for k in ("query", "results", "engine", "resolution", "trigram", "filters") if k in a}
+                         for a in answers],
                 note=answers[0]["note"])
 
 
-def _rank(conn, freshness, query_text, expression, kinds, area, since, limit, match, expand):
-    filters, parameters = ["records_fts MATCH ?"], [expression]
+def _rank(conn, freshness, query_text, expression, kinds, area, since, limit, match, expand, hybrid=False):
+    filters, parameters = ["1"], []
     if kinds is not None:
         filters.append("r.kind IN (" + ",".join("?" for _ in kinds) + ")")
         parameters.extend(kinds)
@@ -322,6 +347,16 @@ def _rank(conn, freshness, query_text, expression, kinds, area, since, limit, ma
     if since is not None:
         filters.append("coalesce(nullif(r.created_at, ''), r.updated_at) >= ?")
         parameters.append(since)
+    exact = query_text.strip().upper()
+    common = dict(query=query_text, filters=dict(kind=kinds, area=area, since=since), match=match,
+                  expanded=expand, freshness=freshness,
+                  note="Ranked pointers only; read the canonical file before relying on any record")
+    if re.fullmatch(REFERENCE, exact):
+        return dict(common, **forge_search.exact(conn, exact, filters, parameters, limit, freshness))
+    if hybrid:
+        return dict(common, **forge_search.hybrid(conn, query_text, expression, filters, parameters, limit))
+    filters.insert(0, "records_fts MATCH ?")
+    parameters.insert(0, expression)
     rows = conn.execute("""SELECT r.id, r.kind, r.path, bm25(records_fts), r.subject, r.status,
         r.outcome, snippet(records_fts, 0, '', '', '…', 16)
         FROM records_fts JOIN records r ON r.fts_rowid = records_fts.rowid WHERE """
@@ -330,12 +365,11 @@ def _rank(conn, freshness, query_text, expression, kinds, area, since, limit, ma
             bm25(records_fts), r.id, r.path LIMIT ?""",
         [*parameters, query_text.strip().upper(), limit]).fetchall()
     results = [dict(zip(("id", "kind", "path", "score", "subject", "status", "outcome", "snippet"), row)) for row in rows]
-    return {"query": query_text, "filters": {"kind": kinds, "area": area, "since": since},
-            "match": match, "expanded": expand, "freshness": freshness, "results": results, "returned": len(results),
-            "note": "Ranked pointers only; read the canonical file before relying on any record"}
+    return dict(common, results=results, returned=len(results))
 
 
-def query_observed(root, query_text, kinds=None, area=None, since=None, limit=20, match="all", workflow=None, expand=False, also=None):
+def query_observed(root, query_text, kinds=None, area=None, since=None, limit=20, match="all", workflow=None,
+                   expand=False, also=None, hybrid=False, contracts=None):
     """CLI-only measurement. Query text and exception messages never enter telemetry."""
     import sys
     import time
@@ -347,8 +381,10 @@ def query_observed(root, query_text, kinds=None, area=None, since=None, limit=20
             if workflow not in load_yaml(root, ".ai/framework/manifest.yaml").get("skills", []):
                 raise ForgeError("Unknown search workflow")
             label = workflow
-        result = (query(root, query_text, kinds, area, since, limit, match, expand) if also is None else
-                  query_pair(root, query_text, also, kinds, area, since, limit, match, expand))
+        second = contracts if contracts is not None else also
+        result = (query(root, query_text, kinds, area, since, limit, match, expand, hybrid) if second is None else
+                  query_pair(root, query_text, second, kinds, area, since, limit, match, expand, hybrid,
+                             contracts=contracts is not None))
         if result["freshness"]["status"] == "current":
             count, outcome = result["returned"], "success"
         return result

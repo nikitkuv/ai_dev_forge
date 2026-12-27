@@ -5,6 +5,8 @@ description: Investigate a material codebase problem outside the Epic/TASK workf
 
 # Investigate Ad Hoc
 
+When evidence and current behavior may disagree, pair a symptom with a neutral topic via `query "<symptom>" --hybrid --contracts "<component>"`. This uses two questions. Inspect `impact <path>` for explicit finding dependencies, then `knowledge-check <record-id>#RF-01` for selected sources. Verify current contracts in the original documents.
+
 Use this workflow only when the user explicitly asks to investigate a concrete codebase problem outside normal Backlog execution, or explicitly names an existing `INV-NNNN`. The orchestrator owns the INV, permissions and direct fixes. Delegate research to the strong `investigator` under .ai/CONVENTIONS.md#planning after recording the baseline. Do not diagnose locally.
 
 ## Establish scope and create the record

@@ -8,7 +8,8 @@ from pathlib import Path
 import re
 
 from forge_core import ForgeError, git_capture, load_yaml, sections, text, within, workflow_state
-from forge_records import IDENTITY, metadata, unfenced
+from forge_records import IDENTITY, link_matches, metadata, reference_target, unfenced
+from forge_knowledge import REFERENCE, finding_items
 
 REQUIREMENT = r"(?:NFR|FR|BR|UJ)-\d+"
 IDENT = re.compile(rf"(?<![\w-])(?:{REQUIREMENT}|{IDENTITY}|TC-\d+)(?!\w)")
@@ -62,14 +63,66 @@ def document_records(name, content, make):
         ident = declaration[1] if declaration else key
         record = make(key, ident, kind, body, subject=" / ".join(t for _, t in stack) or name,
                       status=meta.get("document_status"), updated_at=meta.get("updated_at"))
+        record["meta"] = meta
+        record["line"] = line
         records[key] = record
     return records
+
+
+def local_target(value):
+    """A graph label only. Never dereference a citation or infer a shell command."""
+    if not isinstance(value, str) or not value.strip() or re.search(r"[:\x00-\x1f]", value):
+        return None
+    parts = value.strip().replace("\\", "/").split("/")
+    if "" in parts or ".." in parts:
+        return None
+    return "/".join(p for p in parts if p != ".") or None
+
+
+def typed_links(ident, meta):
+    def values(key):
+        value = meta.get(key)
+        return value if isinstance(value, list) else [value]
+
+    for item in values("knowledge_refs"):
+        if isinstance(item, dict) and re.fullmatch(REFERENCE, str(item.get("ref"))):
+            yield ident, item["ref"], "uses"
+    for ref, finding in finding_items(meta):
+        yield ident, ref, "declares"
+        if re.fullmatch(REFERENCE, str(finding.get("correction_of"))):
+            yield ref, finding["correction_of"], "corrects"
+        deps = finding.get("dependencies")
+        for dep in deps if isinstance(deps, list) else []:
+            if isinstance(dep, dict) and dep.get("kind", "file") == "file":
+                path = local_target(dep.get("path"))
+                if path:
+                    yield ref, path, "depends_on"
+        evidence = finding.get("evidence_refs")
+        for item in evidence if isinstance(evidence, list) else []:
+            target = local_target(item)
+            if target and ("/" in target or re.fullmatch(r"[\w.-]+\.\w+|" + IDENTITY, target)):
+                yield ref, target, "supported_by"
+    if ident.startswith("ADR-"):
+        for key in ("supersedes", "superseded_by", "related_requirements", "related_components"):
+            for value in values(key):
+                if not isinstance(value, str) or not value.strip():
+                    continue
+                if key.startswith("related"):
+                    yield ident, value, "related_to"
+                elif re.fullmatch(r"ADR-\d+", value):
+                    src, dst = (value, ident) if key == "superseded_by" else (ident, value)
+                    yield src, dst, "supersedes"
 
 
 def links(record):
     body = unfenced(record["text"])
     refs = {(m[0], "mentions") for m in IDENT.finditer(body)}
     refs.update((m[0], "path") for m in FILE.finditer(body) if ".." not in m[0].split("/"))
+    if record["kind"] in ("ARCH", "SPEC", "DOC", "ADR"):
+        for match in link_matches(record["body"]):
+            dst = reference_target(record["path"].split("#")[0], match[2])
+            if dst and FILE.fullmatch(dst) and local_target(dst):
+                refs.add((dst, "documents"))
     if record["kind"] in ("ARCH", "SPEC", "DOC", "ADR", "TASK", "PLAN"):
         # Persist only explicit code references. Resolve them against current definitions at query time.
         refs.update((name, "symbol_ref") for name in re.findall(
@@ -154,7 +207,7 @@ def history_edges(root):
     return sorted(edges), []
 
 
-def seed_paths(target, edges, depth, relations=("recorded_change", "path")):
+def seed_paths(target, edges, depth, relations=("recorded_change", "path", "documents")):
     """Follow explicit task references. Do not fan out through an entire Epic."""
     ids = {target}
     if depth > 1:
@@ -170,7 +223,7 @@ def review_docs(rows, edges, files, changed, limit):
     """Find direct evidence first, then one hop to/from related requirements."""
     reasons = {}
     for src, dst, rel in edges:
-        if dst in files and rel in ("path", "recorded_change", "symbol_candidate", "heading_candidate"):
+        if dst in files and rel in ("path", "documents", "recorded_change", "symbol_candidate", "heading_candidate"):
             reasons.setdefault(src, (dst, rel))
     direct = set(reasons)
     for src, dst, rel in edges:
@@ -198,13 +251,14 @@ def impact(root, target=None, depth=2, limit=30, code=False, history=False, *, c
         raise ForgeError("Provide ID, symbol or path, depth 1..12 and limit 1..500")
     changes = forge_code.changed_paths(root, base) if changed else []
     code = code or changed
-    if target and IDENT.fullmatch(target.upper()):
+    if target and (IDENT.fullmatch(target.upper()) or re.fullmatch(REFERENCE, target.upper())):
         target = target.upper()
     if target:
         target = target.replace("\\", "/")
     extra = {}
     with _reconciled(root) as (conn, freshness):
         rows = conn.execute("SELECT id, path, kind, subject, status FROM records ORDER BY path").fetchall()
+        findings = conn.execute("SELECT ref,path,status,line,copies FROM findings ORDER BY ref,path").fetchall()
         edges = conn.execute("""SELECT source, target, relation FROM links
                               WHERE relation NOT IN ('symbol_ref','heading_ref')
                               ORDER BY source, target, relation""").fetchall()
@@ -223,6 +277,11 @@ def impact(root, target=None, depth=2, limit=30, code=False, history=False, *, c
     adjacency, declarations = defaultdict(list), defaultdict(list)
     for ident, path, kind, title, status in rows:
         declarations[ident].append(dict(path=path, kind=kind, subject=(title or "")[:160], status=status))
+    for ref, path, status, line, copies in findings:
+        declarations[ref].append(dict(path=path, kind="RF", status=status, line=line, copies=copies))
+    def duplicate(node):
+        return len(declarations[node]) > 1 or (re.fullmatch(REFERENCE, node) and
+                (len(declarations[node.split("#")[0]]) > 1 or any(r["copies"] > 1 for r in declarations[node])))
     roots = changes if changed else [target]
     ambiguous = []
     if code:
@@ -259,12 +318,52 @@ def impact(root, target=None, depth=2, limit=30, code=False, history=False, *, c
     for src, dst, label in edges:
         adjacency[src].append((dst, label, "out"))
         adjacency[dst].append((src, label, "in"))
+    # Keep direct knowledge links visible even when high-fanout code exhausts the BFS limit.
+    root_set = set(roots)
+    selected = set(root_set)
+    if not changed:
+        selected.update(dst for src, dst, rel in edges if src == target and rel in ("path", "documents", "recorded_change"))
+    refs = {node for node in selected if re.fullmatch(REFERENCE, node)}
+    for node in selected:
+        refs.update(other for other, rel, _ in adjacency[node]
+                    if rel in ("declares", "uses", "corrects", "depends_on", "supported_by")
+                    and re.fullmatch(REFERENCE, other))
+    knowledge = []
+    def priority(ref):
+        used = any(n in root_set and rel == "uses" for n, rel, _ in adjacency[ref])
+        return ref not in root_set, not used, ref
+
+    for ref in sorted(refs, key=priority)[:limit]:
+        neighbors = sorted(set(adjacency[ref]))
+        reasons = [(rel, n) for n, rel, _ in neighbors if n in selected and rel != "mentions"]
+        details = {key: sorted({n for n, rel, direction in neighbors if rel == label and direction == way})
+                   for key, label, way in (("corrections", "corrects", "in"), ("consumers", "uses", "in"),
+                                           ("inputs", "depends_on", "out"), ("evidence", "supported_by", "out"))}
+        state = ("ambiguous" if duplicate(ref) else "incomplete" if freshness["errors"] else
+                 "resolved" if declarations[ref] else "missing")
+        knowledge.append(dict(ref=ref, resolution=state, sources=declarations[ref][:limit],
+                              via=[dict(relation=k, id=v) for k, v in reasons[:limit]],
+                              truncated=len(reasons) > limit or any(len(v) > limit for v in details.values()),
+                              **{k: v[:limit] for k, v in details.items()}))
+    extra.update(knowledge=knowledge, knowledge_truncated=len(refs) > limit)
+    # Only declared/mentioned contracts, never an inference from lexical similarity.
+    origins = selected | {ref.split("#")[0] for ref in refs}
+    contracts = {}
+    def collect(nodes):
+        for node in sorted(nodes):
+            for other, relation, direction in sorted(adjacency[node]):
+                if re.fullmatch(r"ADR-\d+|" + REQUIREMENT, other) and other not in contracts:
+                    contracts[other] = dict(id=other, via=node, relation=relation, direction=direction,
+                                            records=declarations[other][:2])
+    collect(origins)
+    collect(list(contracts))
+    extra.update(contracts=list(contracts.values())[:limit], contracts_truncated=len(contracts) > limit)
     pending, seen, result = deque((node, 0) for node in roots), set(roots), []
     while pending and len(result) < limit:
         node, distance = pending.popleft()
         if distance >= depth:
             continue
-        for other, label, direction in sorted(adjacency[node], key=lambda item: (item[1] == "defines", item)):
+        for other, label, direction in sorted(adjacency[node], key=lambda item: (item[1] in ("mentions", "defines", "path"), item)):
             if label in ("defines", "call_candidate") and direction == "out" and node not in roots:
                 continue
             if other in seen:
@@ -275,7 +374,7 @@ def impact(root, target=None, depth=2, limit=30, code=False, history=False, *, c
                                records=declarations[other]))
             if len(result) >= limit:
                 break
-    ambiguous.extend(i for i in sorted(seen) if re.fullmatch(REQUIREMENT, i) and len(declarations[i]) > 1)
+    ambiguous.extend(i for i in sorted(seen | refs) if (re.fullmatch(REQUIREMENT, i) or re.fullmatch(REFERENCE, i)) and duplicate(i))
     return dict(target=target, records=declarations[target], related=result, limit_reached=len(result) == limit,
                 errors=errors, freshness=freshness, code=code, history=history, ambiguous=ambiguous[:limit],
                 note="Advisory paths only. Check status and source. Missing links never prove absence of impact.", **extra)
