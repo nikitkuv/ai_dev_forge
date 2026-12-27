@@ -18,6 +18,14 @@ Use `.ai/tools/forge.py` directly and consult relevant `.ai/tools/USAGE.md` sect
 
 Reuse deterministic checks only with complete approved inputs, identical environment and intact passing logs. Never reuse RED, independent assurance, review judgment or Epic Validation. Keep evidence in TASK/plan and disposable logs in `.ai/local/`.
 
+## Command timeouts
+
+For tests, builds, scripts and agents, prefer a persistent session without a kill timer. A wait/poll expiry only returns control. Keep monitoring the same live job, including silent runs. Check progress and diagnose suspected hangs.
+
+Never invent short caps (e.g. 30 min). Forge defaults to 6 h per check or external role. Leave `checks-new --timeout` unset unless a real constraint or longer runtime warrants it. Check old packets for stale limits. Allow more for slow jobs and multi-step wrappers. Raise your own limits autonomously. Cite the source of any shorter cap. Respect user, project, platform, test, fuzz and mutation limits.
+
+If your timer killed a job, inspect logs and side effects. Resume or retry only the interrupted, safe, authorized command with more time. Keep both outcomes. Never replay a live job, retry a real failure to get green or bypass role gates. Investigate repeated timeouts before returning a blocker.
+
 ## Lifecycle and Git Gates
 
 Require explicit approval for SPEC, ARCHITECTURE, BACKLOG, plans, ADR acceptance, Epic Start, Replan, Task Start, Task Acceptance and Epic Acceptance. Enums/transitions come from `.ai/framework/contracts.yaml`. Prior explicit authorization remains valid within scope; do not ask twice. A bounded Task Start grant must match `task-start-check` and ordinary dependencies/blockers/eligibility; it grants no acceptance, commit, Replan or Epic Start.
@@ -32,7 +40,7 @@ TASK delivery track is independent from model tier and risk level. `fast` retain
 
 - Stay within approved scope; resolve material product/architecture decisions explicitly. Preserve unrelated code, formatting and user work.
 - Derive test expectations independently from contracts. Reject plausible wrong implementations. For unchanged contracts fix production code instead of adapting tests. Require risk and acceptance traceability. Never mock the subject or derive expectations from production output. Explain weakened assertions, skips, tolerance and fixture changes. No rerun-until-green.
-- Claim passed/clean/complete only with current reproducible evidence. Never hide failures, material warnings or missing coverage. Bound process time/output/retries.
+- Claim passed/clean/complete only with current reproducible evidence. Never hide failures, material warnings or missing coverage. Bound output and retries. Follow Command timeouts above.
 - Protect secrets and personal data. Production/network/external/destructive actions need applicable explicit scope. Preserve compatibility and require migration/backup/rollback for destructive data/schema changes. For ML/data, prevent leakage and preserve reproducibility, uncertainty and artifact lineage.
 - Change neutral sources/overlays and synchronize; never hand-edit generated adapters.
 

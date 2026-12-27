@@ -16,6 +16,10 @@ import uuid
 
 from forge_core import ForgeError, atomic_replace, canonical, digest, load_yaml, snapshot, text, within
 
+DEFAULT_CHECK_TIMEOUT = 6 * 60 * 60
+DEFAULT_ROLE_TIMEOUT = 6 * 60 * 60
+PREFLIGHT_TIMEOUT = 120
+
 
 def positive(value, name):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
@@ -62,7 +66,7 @@ def executable(command, env=None, cwd=None):
     return [str(path)]
 
 
-def run(argv, cwd, timeout=60, input_text=None, env=None, max_bytes=8 * 1024 * 1024):
+def run(argv, cwd, timeout=DEFAULT_CHECK_TIMEOUT, input_text=None, env=None, max_bytes=8 * 1024 * 1024):
     positive(timeout, "timeout")
     positive(max_bytes, "max_bytes")
     if not isinstance(argv, list) or not argv or not all(isinstance(a, str) and "\0" not in a for a in argv):
@@ -99,7 +103,7 @@ def run(argv, cwd, timeout=60, input_text=None, env=None, max_bytes=8 * 1024 * 1
         if len(stdout) + len(stderr) > max_bytes:
             reason = reason or "output_limit"
         return {"exit_code": 124 if reason == "timeout" else 125 if reason else process.returncode,
-                "failure": reason, "duration_seconds": round(time.monotonic() - started, 4),
+                "failure": reason, "timeout_seconds": timeout, "duration_seconds": round(time.monotonic() - started, 4),
                 "stdout": stdout[:max_bytes].decode("utf-8", "replace").replace("\r\n", "\n"),
                 "stderr": stderr[:max_bytes].decode("utf-8", "replace").replace("\r\n", "\n")}
 
@@ -165,6 +169,7 @@ def checks(root, packet, execute=False, reuse=False):
         log_path.write_text(canonical(result), encoding="utf-8")
         results.append({"id": item.get("id"), "argv": item["argv"], "cwd": item.get("cwd", "."),
                         "exit_code": result["exit_code"], "failure": result["failure"],
+                        "timeout_seconds": item["timeout_seconds"],
                         "duration_seconds": result["duration_seconds"], "log": log_path.relative_to(root).as_posix(),
                         "log_sha256": digest(log_path.read_bytes()),
                         "diagnostics": diagnostics(result),
@@ -178,13 +183,17 @@ def checks(root, packet, execute=False, reuse=False):
               and before["fingerprint"] == after["fingerprint"], "reused": False,
               "fingerprint": before["fingerprint"], "inputs_changed": before["fingerprint"] != after["fingerprint"],
               "results": results, "unrun": len(commands) - len(results)}
+    if results[-1]["failure"] == "timeout":
+        report["action"] = ("Inspect the log, input changes and partial effects. If only a self-imposed timer "
+                            "interrupted a safe, repeatable check, raise its timeout_seconds and rerun that "
+                            "check alone. Preserve both attempts and respect explicit budgets.")
     if eligible and report["passed"]:
         cache.parent.mkdir(parents=True, exist_ok=True)
         cache.write_text(canonical(report), encoding="utf-8")
     return report
 
 
-def checks_new(root, output, stage, inputs, check_id, argv, timeout=60, cacheable=False,
+def checks_new(root, output, stage, inputs, check_id, argv, timeout=DEFAULT_CHECK_TIMEOUT, cacheable=False,
                inputs_complete=False, cwd="."):
     """Write (or extend) an approved-checks packet from explicit values; no shell."""
     if stage not in ("task", "epic"):
@@ -214,7 +223,12 @@ def checks_new(root, output, stage, inputs, check_id, argv, timeout=60, cacheabl
         packet = {"schema_version": 1, "stage": stage, "inputs": list(inputs),
                   "inputs_complete": inputs_complete, "cacheable": cacheable, "checks": [check]}
     atomic_replace(path, (canonical(packet) + "\n").encode())
-    return {"written": path.relative_to(Path(root).resolve()).as_posix(), "checks": len(packet["checks"])}
+    report = {"written": path.relative_to(Path(root).resolve()).as_posix(), "checks": len(packet["checks"]),
+              "timeout_seconds": timeout}
+    if timeout < DEFAULT_CHECK_TIMEOUT:
+        report["warning"] = (f"Below the {DEFAULT_CHECK_TIMEOUT}s default. Verify the source of this limit "
+                             "before execution. Remove arbitrary caps and preserve explicit budgets.")
+    return report
 
 
 def compose_role_prompt(root, role_name, assignment_path, planner_mode=None):
@@ -412,7 +426,7 @@ def codex_events(stream):
     return answer, totals
 
 
-def role(root, provider, role_name, prompt, model, effort, timeout=900, preflight_only=False):
+def role(root, provider, role_name, prompt, model, effort, timeout=DEFAULT_ROLE_TIMEOUT, preflight_only=False):
     from forge_adapters import ROUTED_ROLES
     if role_name not in ROUTED_ROLES or provider not in ("codex", "claude"):
         raise ForgeError("Unsupported role/provider")
@@ -422,7 +436,7 @@ def role(root, provider, role_name, prompt, model, effort, timeout=900, prefligh
            {"BASH_ENV", "CLAUDE_PLUGIN_DATA", "CODEX_COMPANION_APP_SERVER_ENDPOINT", "CODEX_COMPANION_SESSION_ID"}}
     override = env.get("FORGE_CODEX_BIN" if provider == "codex" else "FORGE_CLAUDE_EXECUTABLE")
     command = override or (shutil.which(provider + ".exe") if os.name == "nt" else None) or provider
-    version = run([command, "--version"], root, 15, env=env)
+    version = run([command, "--version"], root, PREFLIGHT_TIMEOUT, env=env)
     if version["exit_code"]:
         raise ForgeError(f"{provider} version preflight failed: {version['failure'] or version['stderr']}")
     if provider == "claude":
@@ -430,16 +444,16 @@ def role(root, provider, role_name, prompt, model, effort, timeout=900, prefligh
         match = re.search(r"(\d+)\.(\d+)\.(\d+)", version["stdout"])
         if not match or tuple(map(int, match.groups())) < (2, 1, 203):
             raise ForgeError("Claude Code 2.1.203+ required")
-        auth = run([command, "auth", "status"], root, 15, env=env)
+        auth = run([command, "auth", "status"], root, PREFLIGHT_TIMEOUT, env=env)
         try:
             authenticated = json.loads(auth["stdout"]).get("loggedIn") is True
         except (ValueError, AttributeError):
             authenticated = False
     else:
-        help_result = run([command, "exec", "--help"], root, 15, env=env)
+        help_result = run([command, "exec", "--help"], root, PREFLIGHT_TIMEOUT, env=env)
         if help_result["exit_code"]:
             raise ForgeError("codex exec unavailable")
-        auth = run([command, "login", "status"], root, 15, env=env)
+        auth = run([command, "login", "status"], root, PREFLIGHT_TIMEOUT, env=env)
         authenticated = auth["exit_code"] == 0
     if auth["exit_code"] or not authenticated:
         raise ForgeError(f"{provider} authentication preflight failed")

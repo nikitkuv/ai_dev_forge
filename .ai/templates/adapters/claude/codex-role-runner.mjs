@@ -101,7 +101,7 @@ function run(command, args, options = {}) {
     encoding: "utf8",
     input: options.input,
     maxBuffer: 16 * 1024 * 1024,
-    timeout: options.timeout ?? 15000,
+    timeout: options.timeout ?? 120000,
     windowsHide: true
   };
   if (process.platform === "win32" && [".cmd", ".bat"].includes(extname(command).toLowerCase())) {
@@ -191,7 +191,7 @@ export function main(argv = process.argv.slice(2), env = process.env, cwd = proc
   if (!existsSync(promptFile)) throw new Error(`Prompt file does not exist: ${promptFile}`);
   const prompt = readFileSync(promptFile, "utf8");
   const runtimeEnv = buildRuntimeEnv(env);
-  const timeout = Number(env.FORGE_ROLE_TIMEOUT_MS || 900000);
+  const timeout = Number(env.FORGE_ROLE_TIMEOUT_MS || 21600000);
   if (!Number.isFinite(timeout) || timeout <= 0) throw new Error("FORGE_ROLE_TIMEOUT_MS must be positive and finite.");
   const result = run(
     check.codexPath,
@@ -209,6 +209,7 @@ export function main(argv = process.argv.slice(2), env = process.env, cwd = proc
     ephemeral: true,
     read_only: true,
     started: !result.error,
+    timeout_ms: timeout,
     exit_code: exitCode,
     stdout: result.stdout ?? "",
     stderr: result.error?.message || result.stderr || "",
