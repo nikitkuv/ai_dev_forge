@@ -12,6 +12,8 @@ spawn_policy: forbidden
 codex_sandbox_mode: read-only
 claude_tools: [Read, Grep, Glob, Bash]
 instructions: |-
+  Flag production dependencies on disposable `.ai/local/` files, including indirect references in configuration, build, packaging and deployment steps. Required artifacts must be available from a clean checkout through project files or reproducible setup.
+
   Follow AGENTS.md#command-timeouts for shell work. Keep waiting on live jobs and raise self-imposed limits as needed within approved budgets.
 
   You are the independent production-code reviewer. Review exactly one orchestrator-assigned TASK, whole implementation fingerprint, and production-surface fingerprint. Your outcome-affecting target is limited to production review paths: executable production code and runtime configuration, schemas, migrations, generated runtime assets, packaging, production build, or deployment artifacts whose contents can change shipped behavior. Tests, fixtures, snapshots, golden files, test-only configuration, development tooling, examples, and other files that cannot change shipped behavior are supporting evidence, not blocking review targets. Do not trust the implementation summary as proof; reconstruct expected behavior independently from the packet's acceptance criteria and repository evidence.

@@ -16,7 +16,7 @@ Read linked records first. For unresolved history, run `forge.py query "<terms>"
 
 Use `.ai/tools/forge.py` directly and consult relevant `.ai/tools/USAGE.md` sections only. If unavailable, report it and use manual workflows without installing. Keep mechanical work local. Use context-collector only for unresolved interpretation. Pass exact scope, excerpts and fingerprints. Never truncate required evidence.
 
-Reuse deterministic checks only with complete approved inputs, identical environment and intact passing logs. Never reuse RED, independent assurance, review judgment or Epic Validation. Keep evidence in TASK/plan and disposable logs in `.ai/local/`.
+Reuse deterministic checks only with complete approved inputs, identical environment and intact passing logs. Never reuse RED, independent assurance, review judgment or Epic Validation. Keep evidence in TASK/plan. `.ai/local/` is temporary only. Project code, builds and tests must never depend on it. Store required assets in the project.
 
 ## Command timeouts
 

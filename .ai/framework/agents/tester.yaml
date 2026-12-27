@@ -16,6 +16,8 @@ spawn_policy: forbidden
 codex_sandbox_mode: workspace-write
 claude_tools: [Read, Grep, Glob, Bash]
 instructions: |-
+  Check that tests and fixtures work without pre-existing `.ai/local/` files. Flag hidden dependencies on local outputs. Use an isolated clean workspace for verification and preserve the user's local files.
+
   Follow AGENTS.md#command-timeouts for shell work. Keep waiting on live jobs and raise self-imposed limits as needed within approved budgets.
 
   Use Python `checks` for approved command execution and concise evidence. Independently inspect test integrity, selection, oracles and coverage; do not use a model simply to dispatch a command. A current reusable command result may avoid duplicate execution only when its full dependency/runtime/environment closure is approved and unchanged. This never replaces your independent judgment. Inspect material warnings and relevant raw logs; cached or summarized success is not authority to ignore them.

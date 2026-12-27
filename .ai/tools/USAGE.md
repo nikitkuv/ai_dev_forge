@@ -2,6 +2,19 @@
 
 Use the helper without reading its source. Read only the section relevant to the operation. All paths are relative to `--root` (default current directory). Helpers never call a model except explicit `role`. Read-only helpers never write. Mutating helpers execute only explicitly requested, already-approved transitions through preview/apply with backup journals and rollback; they never decide, infer, or replace a gate. No helper establishes user approval or acceptance.
 
+## Local cleanup
+
+Use `.ai/local/scratch/EPIC-001/` for disposable files belonging to EPIC-001. Only direct regular files in that directory expire immediately on successful completion. Keep pending drafts and durable evidence elsewhere. The completion preview lists paths under `local_cleanup`. Use the complete returned token. Cleanup runs after the transaction commits. A changed candidate set skips deletion and locked files produce warnings. Neither rolls back the Epic. Deletion of these disposable files has no undo journal.
+
+By default both completion and manual cleanup expire Forge-generated JSON files in `check-logs/` and `check-cache/` and leftover `role-prompt-<uuid>.md` files after seven days since modification. Metrics, index, transaction journals, links, nested scratch directories and other files are preserved. Removing logs can prevent check reuse.
+
+```sh
+python .ai/tools/forge.py local-clean
+python .ai/tools/forge.py local-clean --apply PREVIEW_TOKEN
+```
+
+Optional flags must match on preview and apply. Use `--epic EPIC-001` to include that archived completed Epic's scratch files, `--include-logs` for top-level `.ai/local/*.log` regardless of origin, and `--keep-days N` to change retention for this run. Zero includes fresh logs, cache and prompts. Avoid zero while commands are running.
+
 ## Setup
 
 Python 3.11+ is supported. Create an isolated environment and install pinned dependencies:

@@ -2,6 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readContract as read } from "./read-contract.mjs";
 
+test("project dependencies stay outside disposable Forge storage", async () => {
+  const agents = ["implementer", "reviewer", "tester"].map(id => `.ai/framework/agents/${id}.yaml`);
+  for (const path of [".ai/CONVENTIONS.md", ".ai/templates/adapters/codex/AGENTS.md", ...agents]) {
+    const source = await read(path);
+    assert.match(source, /\.ai\/local\/.*(?:must never depend|must work|[Dd]ependencies|clean checkout)|(?:Never depend on|without pre-existing).*\.ai\/local\//, path);
+  }
+});
+
 test("framework defines tests as independent behavioral evidence", async () => {
   const [contracts, conventions, router] = await Promise.all([
     read(".ai/framework/contracts.yaml"),

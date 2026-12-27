@@ -213,6 +213,11 @@ def parser():
     c = sub.add_parser("epic-complete", help="Atomic active-to-completed workspace move plus Backlog transition")
     c.add_argument("epic_id")
     c.add_argument("--apply", metavar="PREVIEW_TOKEN")
+    c = sub.add_parser("local-clean", help="Preview or remove expired Forge logs, cache and transient prompts")
+    c.add_argument("--keep-days", type=int, default=7)
+    c.add_argument("--include-logs", action="store_true", help="Also consider top-level .ai/local/*.log")
+    c.add_argument("--epic", help="Also clear disposable scratch files for an archived completed Epic")
+    c.add_argument("--apply", metavar="PREVIEW_TOKEN")
     c = sub.add_parser("accept-record", help="Record explicit acceptance facts and set one TASK DONE")
     c.add_argument("path")
     c.add_argument("--by", required=True)
@@ -355,6 +360,15 @@ def main(argv=None):
     elif args.command == "epic-start":
         from forge_lifecycle import epic_start
         result = epic_start(root, args.epic_id, args.apply, branch=args.branch)
+    elif args.command == "local-clean":
+        from forge_core import archived_backlog_rows
+        from forge_runtime import local_cleanup
+        if args.epic is not None and not any(
+                row["cells"]["ID"].strip("`") == args.epic and row["cells"]["Status"] == "COMPLETED"
+                for row in archived_backlog_rows(root, "Epic Roadmap")):
+            raise ForgeError("Scratch cleanup requires a completed Epic in the archive")
+        result = local_cleanup(root, keep_days=args.keep_days, epic_id=args.epic, apply_token=args.apply,
+                               include_logs=args.include_logs)
     elif args.command == "epic-complete":
         from forge_lifecycle import epic_complete
         result = epic_complete(root, args.epic_id, args.apply)
