@@ -108,3 +108,9 @@ versions:
   "4.21.0":
     notes:
       - Sync skills and tools. Code facts are cached on demand in the disposable SQLite index. Optional Tree-sitter wheels add JS, TS and Go call analysis.
+  "4.22.0":
+    notes:
+      - Sync the router, agents and launchers. New checks and external roles default to six hours. Review existing local check packets for obsolete self-imposed limits. Explicit budgets remain in force.
+  "4.23.0":
+    notes:
+      - Sync tools and skills. The local search cache rebuilds on first use. Preserve existing navigation settings and historical findings. Verification binding and expiry are optional.

@@ -24,6 +24,28 @@ ROLE = {"implementer": "implementation", "reviewer": "review", "tester": "testin
         "epic-planner": "start", "orchestrator": None}
 
 
+def knowledge_pointers(report, stage):
+    """Reserve a small, separate first-page budget. Never transmit finding bodies."""
+    focus = {"review": "consumers", "testing": "evidence", "implementation": "inputs"}.get(stage, "corrections")
+    items = []
+    truncated = report["knowledge_truncated"] or len(report["knowledge"]) > 3
+    for row in report["knowledge"][:3]:
+        pointers = dict(ref=row["ref"], resolution=row["resolution"],
+                        via=[v["relation"] for v in row["via"][:2]],
+                        corrections=row["corrections"][:2])
+        pointers[focus] = [v[:160] for v in row[focus][:2]]
+        if row["sources"] and row["resolution"] == "resolved":
+            pointers["status"] = row["sources"][0]["status"]
+        items.append(pointers)
+        truncated |= (row["truncated"] or len(row[focus]) > 2 or len(row["corrections"]) > 2
+                      or any(len(v) > 160 for v in row[focus][:2]))
+    contracts = [dict(id=c["id"], status=[r["status"] for r in c["records"]], via=c["relation"])
+                 for c in report["contracts"][:3]]
+    return dict(findings=items, contracts=contracts,
+                truncated=truncated or report["contracts_truncated"] or len(report["contracts"]) > 3,
+                follow_up="knowledge-check <ref> and read current SPEC/ADR before reuse")
+
+
 def packet(root, task, stage=None, role="orchestrator", budget=9000, offset=0, completed=False):
     base = task_context(root, task, completed)
     if "task" not in base:
@@ -80,6 +102,7 @@ def packet(root, task, stage=None, role="orchestrator", budget=9000, offset=0, c
             hints = report["analysis"]
             engines = report["code_index"]["engines"]
             result["navigation"] = dict(
+                knowledge=knowledge_pointers(report, stage),
                 files=hints["files"], functions=[f'{r["id"]}#L{r["line"]}' for r in hints["definitions"]],
                 callers=[row["id"] for row in hints["callers"]], tests=[row["path"] for row in hints["tests"]],
                 documents=[r["path"] for r in hints["documents"] if r["path"] != name],

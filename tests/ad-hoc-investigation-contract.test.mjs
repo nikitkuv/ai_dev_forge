@@ -114,7 +114,7 @@ test("bootstrap, migration and adapter generation preserve history and distribut
   assert.match(bootstrap, /no synthetic INV or INT records/i);
   for (const source of [migration, migrateSkill]) assert.match(source, /investigations\//);
   assert.match(sync, /Generate no `investigations\/` or `intents\/`/);
-  assert.match(generation, /seventeen portable `SKILL\.md` files/);
+  assert.match(generation, /all portable `SKILL\.md` files listed in the manifest/);
   assert.match(router, /Diagnostics: `forge-investigate`/);
   assert.match(router, /uses investigator/);
 });

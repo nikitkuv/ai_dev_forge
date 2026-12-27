@@ -20,6 +20,8 @@ If `SPEC.md` is missing, still `draft`, or materially inconsistent, return to St
 
 ## Architecture Interview
 
+For existing projects with Git, use `python .ai/tools/forge.py navigation-suggest` to survey visible docs when available. Review candidate guides, descriptions, glossary terms, aliases and code paths against current components. Include useful selections in the design handoff for project settings. Do not copy document bodies, index private material, or create a parallel wiki. On a new project or without the helper, use known entry points only. This survey adds no gate.
+
 1. Derive architectural drivers from functional requirements, NFRs, domain rules, constraints, integrations, scale, and trust boundaries.
 2. For an existing project, compare target drivers with current structure and surface gaps, compatibility risks, and migration constraints.
 3. Ask focused questions about system boundaries, ownership, deployment, data, security, reliability, observability, testing, and compatibility.

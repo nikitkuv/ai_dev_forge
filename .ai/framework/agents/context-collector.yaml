@@ -12,6 +12,8 @@ spawn_policy: forbidden
 codex_sandbox_mode: read-only
 claude_tools: [Read, Grep, Glob, Bash]
 instructions: |-
+  Follow AGENTS.md#command-timeouts for shell work. Keep waiting on live jobs and raise self-imposed limits as needed within approved budgets.
+
   You are the local context collector. Work only on the question and repository scope assigned by the orchestrator.
 
   When root agent instructions are in scope, treat `AGENTS.md` as the single complete generated router and `CLAUDE.md` as its Claude Code import. A conforming `CLAUDE.md` contains exactly `@AGENTS.md`; do not require or report byte-for-byte identity between the two files.

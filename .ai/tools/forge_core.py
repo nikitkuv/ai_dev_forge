@@ -337,7 +337,7 @@ def inventory(root, include_completed=False):
         base = within(root, directory)
         if not base.exists():
             continue
-        for walk_root, dirs, files in os.walk(base, followlinks=False):
+        for walk_root, dirs, files in os.walk(base, followlinks=False, onerror=lambda exc: errors.append(str(exc))):
             for entry in list(dirs):
                 try:
                     within(root, Path(walk_root) / entry)

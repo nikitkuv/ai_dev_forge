@@ -14,7 +14,7 @@ Read:
 
 - `.ai/framework/manifest.yaml` and `.ai/framework/contracts.yaml`;
 - thirteen `.ai/framework/agents/*.yaml` definitions;
-- sixteen `.ai/framework/skills/*/SKILL.md` sources;
+- all `.ai/framework/skills/*/SKILL.md` sources listed in the manifest;
 - `.ai/templates/project.yaml`;
 - `.ai/templates/README.md`;
 - Codex, Claude, and OpenCode adapter templates under `.ai/templates/adapters/`;
@@ -29,6 +29,8 @@ Stop if source counts, IDs, or framework versions disagree.
 ## Resolve Project Configuration
 
 Create or update `.ai/project.yaml` from its template while preserving project-owned values.
+
+Merge the relevant navigation selections from Step 02 into `navigation.documents` and `navigation.aliases` when in scope. Use explicit project-relative Markdown paths under docs/ and only validated synonyms. Keep existing entries. Never register the survey output wholesale.
 
 Require:
 
@@ -103,7 +105,7 @@ AGENTS.md
 .codex/agents/mutation-runner.toml
 .codex/agents/mutation-analyzer.toml
 .codex/forge/claude-role-runner.mjs
-.agents/skills/<sixteen-skill-ids>/SKILL.md
+.agents/skills/<skill-id>/SKILL.md
 ```
 
 Render the single root router from `.ai/templates/adapters/codex/AGENTS.md` plus the shared overlay. Do not copy legacy framework sections into the overlay.
@@ -119,7 +121,7 @@ For each neutral agent, render `.ai/templates/adapters/codex/agent.toml` with:
 - the resolved `model_reasoning_effort` (override or tier);
 - the neutral `codex_sandbox_mode`.
 
-Copy all seventeen portable `SKILL.md` files verbatim into `.agents/skills/`.
+Copy all portable `SKILL.md` files listed in the manifest verbatim into `.agents/skills/`.
 Render the Codex-side Claude launcher template with ROLE_MODELS from resolved provider roles to `.codex/forge/claude-role-runner.mjs`.
 
 ## Render Claude Code
@@ -142,7 +144,7 @@ CLAUDE.md
 .claude/agents/mutation-runner.md
 .claude/agents/mutation-analyzer.md
 .claude/forge/codex-role-runner.mjs
-.claude/skills/<sixteen-skill-ids>/SKILL.md
+.claude/skills/<skill-id>/SKILL.md
 ```
 
 Render `CLAUDE.md` exactly from `.ai/templates/adapters/claude/CLAUDE.md`. It must contain only `@AGENTS.md`; do not render the shared overlay or router instructions into it.
@@ -155,7 +157,7 @@ For each neutral agent, render `.ai/templates/adapters/claude/agent.md` with:
 - the same English role contract used by the Codex adapter.
 - Write every `.claude/agents/*.md` file as UTF-8 **without BOM**. Byte zero must be the first `-` of the opening `---` frontmatter delimiter; never prepend `EF BB BF`.
 
-Copy all seventeen portable `SKILL.md` files verbatim into `.claude/skills/`.
+Copy all portable `SKILL.md` files listed in the manifest verbatim into `.claude/skills/`.
 
 Render the Claude-side Codex launcher template with ROLE_MODELS from resolved provider roles to `.claude/forge/codex-role-runner.mjs`. The launcher must resolve an explicit `FORGE_CODEX_BIN` or a real installed Codex CLI, prioritize the Windows npm-global directory and the running Node directory before inherited PATH entries, validate `codex exec` and `codex login status`, remove inherited plugin broker and `BASH_ENV` variables from the child environment, and pass the prompt to fresh ephemeral read-only `codex exec` through stdin. It must never install Codex, create a user-level wrapper, write `BASH_ENV`, inspect or modify `CLAUDE_PLUGIN_DATA`, or connect to an app-server broker. Preserve every one of the thirteen generated agents on Codex and Claude, including `epic-planner`, `reviewer`, `mutation-runner`, and `mutation-analyzer`, because `native_subagents` is a first-class mode. Render the complete neutral reviewer contract unchanged, including its production-only blocking findings, separate advisory non-production observations, and production-fingerprint review-reuse rules. Generate both launchers regardless of the selected mode or local prerequisite availability. Do not preflight, install, authenticate, or invoke either external runtime or a mutation backend while generating adapters.
 

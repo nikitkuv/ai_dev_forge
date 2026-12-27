@@ -269,3 +269,10 @@ class KnowledgeIntegrationTests(Repository):
                         trial=1, evidence_ref="trial-evidence", quality_pass=True, harmful_reuse=False,
                         retrieved_sources=[], used_sources=[])
         self.assertIsNone(evaluation.validate_trial(measured)["input_tokens"])
+        variants = [dict(measured, navigation=arm, first_hit_tokens=first)
+                    for arm, first in (("links", 500), ("hybrid", 400))]
+        paired = evaluation.compare_navigation(variants)
+        self.assertEqual(paired["hybrid"]["medians"]["first_hit_tokens"], 400)
+        self.assertIsNone(paired["links"]["medians"]["cost_usd"])
+        with self.assertRaises(ValueError):
+            evaluation.compare_navigation([variants[0], dict(variants[1], trial=2)])

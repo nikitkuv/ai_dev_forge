@@ -37,6 +37,8 @@ def authorization(root, task_path):
 
 
 def parser():
+    from forge_runtime import DEFAULT_CHECK_TIMEOUT, DEFAULT_ROLE_TIMEOUT
+
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root", default=".", help="Target project root; never bootstraps it")
     sub = p.add_subparsers(dest="command", required=True)
@@ -93,6 +95,15 @@ def parser():
     c = sub.add_parser("knowledge-check", help="Read-only finding applicability; never proof of truth")
     c.add_argument("path")
     c.add_argument("--finding")
+    c = sub.add_parser("knowledge-health", help="Review knowledge issues and optional Git baseline")
+    c.add_argument("--base")
+    c.add_argument("--limit", type=int, default=50)
+    c = sub.add_parser("navigation-suggest", help="Survey Git-visible docs without registering them")
+    c.add_argument("--limit", type=int, default=30)
+    c = sub.add_parser("knowledge-map", help="Build an offline HTML graph under .ai/local")
+    c.add_argument("target", nargs="?", help="Optional ID or path for a focused map")
+    c.add_argument("--depth", type=int, default=3)
+    c.add_argument("--limit", type=int, default=300)
     c = sub.add_parser("metrics-record")
     c.add_argument("packet")
     c = sub.add_parser("task-start-check")
@@ -122,8 +133,12 @@ def parser():
     c.add_argument("--cacheable", action="store_true")
     c.add_argument("--inputs-complete", action="store_true")
     c.add_argument("--id", required=True)
-    c.add_argument("--timeout", type=float, default=60)
+    c.add_argument("--timeout", type=float, default=DEFAULT_CHECK_TIMEOUT,
+                   help="Command limit in seconds (default: %(default)s). Increase for long checks.")
     c.add_argument("--cwd", default=".")
+    # Consume the executable first so Forge options can follow the output path,
+    # while all later flags (even --timeout) belong to the child.
+    c.add_argument("executable", help="Use -- before the command and its arguments")
     c.add_argument("argv", nargs=argparse.REMAINDER)
     c = sub.add_parser("inv-create", help="Allocate the next INV and scaffold the canonical record")
     c.add_argument("--subject", required=True)
@@ -162,8 +177,11 @@ def parser():
     c.add_argument("--limit", type=int, default=20)
     c.add_argument("--match", default="all", help="Literal term matching: all (default) or any")
     c.add_argument("--workflow", help="Known Forge skill ID for local search telemetry")
-    c.add_argument("--also", help="Second query against the same reconciled corpus")
+    second = c.add_mutually_exclusive_group()
+    second.add_argument("--also", help="Second query against the same reconciled corpus")
+    second.add_argument("--contracts", help="Second topic query over SPEC/ADR without area or date restrictions")
     c.add_argument("--expand", action="store_true", help="Include project aliases and Russian word stems")
+    c.add_argument("--hybrid", action="store_true", help="Fuse sections, metadata, substrings and typo candidates")
     c = sub.add_parser("impact", help="Navigate requirements, records, files and optional import candidates")
     selection = c.add_mutually_exclusive_group(required=True)
     selection.add_argument("target", nargs="?")
@@ -220,7 +238,8 @@ def parser():
     c.add_argument("--prompt-file")
     c.add_argument("--assignment-file", help="Assignment only; the helper embeds the neutral contract itself")
     c.add_argument("--preflight", action="store_true")
-    c.add_argument("--timeout", type=float, default=900)
+    c.add_argument("--timeout", type=float, default=DEFAULT_ROLE_TIMEOUT,
+                   help="External role limit in seconds (default: %(default)s), excluding preflight")
     c.add_argument("--task", help="Record observed role duration, calls and available usage for this TASK")
     return p
 
@@ -299,9 +318,7 @@ def main(argv=None):
         result = review_packet(root, args.path, compact=args.format == "compact")
     elif args.command == "checks-new":
         from forge_runtime import checks_new
-        argv = list(args.argv)
-        if argv and argv[0] == "--":
-            argv = argv[1:]
+        argv = [args.executable, *args.argv]
         result = checks_new(root, args.output, args.stage, args.inputs, args.id, argv, args.timeout,
                             args.cacheable, args.inputs_complete, args.cwd)
     elif args.command == "inv-create":
@@ -355,7 +372,8 @@ def main(argv=None):
         from forge_index import query_observed
         kinds = ([value.strip().upper() for value in args.kind.split(",") if value.strip()]
                  if args.kind else None)
-        result = query_observed(root, args.text, kinds, args.area, args.since, args.limit, args.match, args.workflow, args.expand, args.also)
+        result = query_observed(root, args.text, kinds, args.area, args.since, args.limit, args.match, args.workflow,
+                                args.expand, args.also, args.hybrid, args.contracts)
     elif args.command == "impact":
         from forge_graph import impact
         result = impact(root, args.target, args.depth, args.limit, args.code or args.format == "mermaid",
@@ -370,6 +388,15 @@ def main(argv=None):
     elif args.command == "knowledge-check":
         from forge_knowledge import knowledge_check
         result = knowledge_check(root, args.path, args.finding)
+    elif args.command == "knowledge-health":
+        from forge_health import health
+        result = health(root, args.base, args.limit)
+    elif args.command == "navigation-suggest":
+        from forge_health import survey
+        result = survey(root, args.limit)
+    elif args.command == "knowledge-map":
+        from forge_map import export
+        result = export(root, args.target, args.depth, args.limit)
     elif args.command == "index":
         from forge_index import rebuild as index_rebuild, status as index_status
         result = index_rebuild(root) if args.index_command == "rebuild" else index_status(root)

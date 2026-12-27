@@ -57,7 +57,7 @@ function runClaude(args, env, cwd, options = {}) {
     env,
     encoding: "utf8",
     windowsHide: true,
-    timeout: 15000,
+    timeout: 120000,
     maxBuffer: 16 * 1024 * 1024,
     ...options
   });
@@ -124,7 +124,7 @@ export function main(argv = process.argv.slice(2), env = process.env, cwd = proc
   const promptFile = resolve(cwd, options["prompt-file"]);
   if (!existsSync(promptFile)) throw new Error(`Prompt file does not exist: ${promptFile}`);
   const prompt = readFileSync(promptFile, "utf8");
-  const timeout = Number.parseInt(env.FORGE_ROLE_TIMEOUT_MS || "900000", 10);
+  const timeout = Number(env.FORGE_ROLE_TIMEOUT_MS || 21600000);
   if (!Number.isFinite(timeout) || timeout <= 0) throw new Error("FORGE_ROLE_TIMEOUT_MS must be positive and finite.");
   const result = runClaude(buildClaudeArgs(mapping.model, mapping.effort), env, cwd, { input: prompt, timeout });
   const timedOut = result.error?.code === "ETIMEDOUT";
@@ -140,6 +140,7 @@ export function main(argv = process.argv.slice(2), env = process.env, cwd = proc
     model: mapping.model,
     effort: mapping.effort,
     permission_mode: "plan",
+    timeout_ms: timeout,
     allowed_tools: ALLOWED_TOOLS.split(","),
     disallowed_tools: DISALLOWED_TOOLS.split(","),
     fresh: true,

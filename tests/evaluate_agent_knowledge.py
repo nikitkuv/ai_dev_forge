@@ -5,6 +5,7 @@ No model invocation or synthetic agent scores. See openspec/specs/agent-knowledg
 import argparse
 import json
 import math
+from statistics import median
 from pathlib import Path
 import sys
 import tempfile
@@ -18,6 +19,8 @@ import forge_records as records
 
 FIXTURE = ROOT / "tests/fixtures/agent-knowledge.json"
 NUMBERS = ("repeated_mistakes", "unnecessary_investigations", "foreground_seconds", "consolidation_seconds",
+           "first_hit_tokens", "tool_calls", "uncached_input_tokens", "missed_constraints", "cost_usd",
+           "consolidation_cost_usd",
            "input_tokens", "output_tokens", "consolidation_input_tokens", "consolidation_output_tokens")
 
 
@@ -85,6 +88,12 @@ def mechanical():
                     assert not finding["factual_reuse_candidate"]
             if case.get("moved"):
                 assert not records.identity_check(root)["advisory"]
+                ref = "TASK-001#RF-01"
+                assert index.query(root, ref)["results"][0]["path"] == source
+                assert knowledge.knowledge_check(root, ref)["source"] == source
+            if case.get("conflict"):
+                paired = index.query_pair(root, "config accepts", "config", kinds=["INV"], contracts=True)
+                assert paired["answers"][1]["results"][0]["id"] == "ADR-001"
             outcomes.append(dict(case=case["id"], mechanical="passed", agent_outcome="unmeasured"))
     return dict(cases=outcomes, note="Mechanical checks only; A/B/C agent comparisons and costs remain unmeasured.")
 
@@ -113,19 +122,52 @@ def validate_trial(trial):
     return trial
 
 
+def compare_navigation(trials):
+    """Keep A/B/C fixed. Compare recorded sessions across navigation implementations."""
+    groups = {}
+    for row in trials:
+        validate_trial(row)
+        arm = row.get("navigation")
+        if arm not in ("legacy", "links", "hybrid") or row["agent_outcome"] != "measured":
+            raise ValueError("Navigation comparison requires measured legacy, links or hybrid sessions")
+        key = core.canonical([row[k] for k in ("case", "variant", "model", "settings", "trial")])
+        group = groups.setdefault(arm, {})
+        if key in group:
+            raise ValueError("Duplicate session")
+        group[key] = row
+    if len(groups) < 2 or len({frozenset(rows) for rows in groups.values()}) != 1:
+        raise ValueError("Use matching cases, A/B/C variant, model, settings and trial numbers across arms")
+    result = {}
+    for arm, group in sorted(groups.items()):
+        rows = list(group.values())
+        metrics = {}
+        for field in NUMBERS:
+            values = [row.get(field) for row in rows]
+            metrics[field] = median(values) if None not in values else None
+        result[arm] = dict(trials=len(rows), passed=sum(row["quality_pass"] for row in rows),
+                           harmful_reuse=sum(row["harmful_reuse"] for row in rows), medians=metrics)
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--prepare", type=Path)
     parser.add_argument("--case")
     parser.add_argument("--variant", choices=["A", "B", "C"], default="B")
     parser.add_argument("--trial", type=Path, help="Validate an independently recorded trial JSON")
+    parser.add_argument("--navigation", choices=["legacy", "links", "hybrid"])
+    parser.add_argument("--compare-navigation", type=Path, help="Compare paired measured sessions from a JSON array")
     args = parser.parse_args()
-    if args.trial:
+    if args.compare_navigation:
+        print(json.dumps(compare_navigation(json.loads(args.compare_navigation.read_text(encoding="utf-8"))), indent=2))
+    elif args.trial:
         print(json.dumps(validate_trial(json.loads(args.trial.read_text(encoding="utf-8"))), indent=2))
     elif args.prepare:
         cases = json.loads(FIXTURE.read_text())["cases"]
         case = next(c for c in cases if c["id"] == args.case)
         _, manifest = prepare(args.prepare, case, args.variant)
+        if args.navigation:
+            manifest["navigation"] = args.navigation
         print(json.dumps(manifest, indent=2))
     else:
         print(json.dumps(mechanical(), indent=2))

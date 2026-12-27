@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Forge · Карта знаний</title>
+<style>
+:root{--ink:#112b47;--blue:#174ed1;--sky:#edf3ff;--paper:#f7f9fc;--teal:#026959;--rule:#d3dfea}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.45 'Segoe UI',sans-serif}
+header,main{max-width:1440px;margin:auto;padding:26px 4vw}
+header{display:flex;align-items:center;gap:20px;border-bottom:1px solid var(--rule)}
+header b{font:900 20px 'Arial Black',sans-serif;letter-spacing:-1px}
+header span{margin-left:auto;color:var(--teal);font-size:14px}
+h1{font-size:20px;font-weight:500;margin:0}
+main{display:grid;grid-template-columns:clamp(240px,22vw,340px) minmax(0,1fr);gap:4vw}
+input,select,button{color:inherit;font:inherit;background:white;border:1px solid var(--rule);padding:10px 12px;border-radius:7px;min-width:0}
+button,select{cursor:pointer}
+button:hover{background:var(--sky);border-color:var(--blue)}
+:focus-visible{outline:3px solid #ee9f24;outline-offset:2px}
+aside input,aside select{display:block;width:100%;margin:0 0 8px}
+nav{max-height:calc(100vh - 258px);overflow:auto;padding:4px}
+button{display:block;text-align:left;width:100%;overflow-wrap:anywhere}
+nav button{background:transparent;border-color:transparent;border-bottom-color:var(--rule);border-radius:0}
+nav [aria-current=true]{background:var(--sky);color:var(--blue);border-left:3px solid}
+code,small{font:14px/1.55 Consolas,monospace;overflow-wrap:anywhere}
+small{display:block;color:var(--teal);font-size:12px}
+#focus{background:var(--ink);color:white;padding:28px 32px;border-radius:12px;overflow-wrap:anywhere}
+#focus small{color:#86efda}
+h2{font:600 clamp(21px,2.4vw,36px)/1.2 Consolas,monospace;letter-spacing:-.03em;margin:9px 0}
+#focus code{color:#c7d7f0}
+#bar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:18px 0;flex-wrap:wrap}
+#bar button{width:auto}
+#bar button:disabled{opacity:.5;cursor:default}
+#flow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px}
+section{position:relative}
+h3{font-size:16px;margin:0 0 16px}
+.branch{border-left:2px solid var(--blue);padding:0 0 14px 20px;position:relative}
+.branch:last-child{border-color:transparent}
+.branch:before{content:"";position:absolute;left:-2px;top:0;width:20px;height:28px;border-bottom:2px solid var(--blue);border-left:2px solid var(--blue);border-radius:0 0 0 10px}
+.branch button{position:relative}
+.branch small{color:var(--blue);font-size:13px;font-weight:bold}
+#out .branch,#out .branch:before{border-color:var(--teal)}
+#out .branch:last-child{border-color:transparent}
+#out small{color:var(--teal)}
+#notice{background:#ffedc7;padding:12px;margin:0 0 16px}
+footer{color:#506783;font-size:14px;margin-top:24px}
+@media(max-width:780px){main{grid-template-columns:100%}header{flex-wrap:wrap;gap:8px}header span{margin:0;width:100%}nav{max-height:148px}#flow{grid-template-columns:100%;gap:16px}#focus{padding:18px}}
+</style>
+<header><b>FORGE</b><h1>Карта знаний</h1><span id="counts"></span></header>
+<main>
+<aside>
+<input type="search" id="search" aria-label="Поиск по ID или пути" placeholder="Поиск по ID или пути">
+<select id="kind" aria-label="Тип объекта"><option value="">Все типы</option></select>
+<nav aria-label="Объекты"></nav>
+</aside>
+<article>
+<p id="notice" hidden></p>
+<div id="focus" aria-live="polite"></div>
+<div id="bar"><button id="back">← Назад</button><select id="relation" aria-label="Тип связи"><option value="">Все связи</option></select></div>
+<div id="flow"><section id="in"></section><section id="out"></section></div>
+<footer>Выберите связанный объект, чтобы открыть его окружение. Перед использованием вывода проверьте исходную запись и действующие требования.</footer>
+</article>
+</main>
+<script id="data" type="application/json">__FORGE_GRAPH__</script>
+<script>
+'use strict';
+const data=JSON.parse(document.getElementById('data').textContent);
+const get=id=>document.getElementById(id);
+const byId=new Map(data.nodes.map(n=>[n.id,n]));
+const stack=[], list=document.querySelector('nav');
+const labels={declares:'содержит',uses:'использует',corrects:'уточняет',depends_on:'зависит от',
+  supported_by:'подтверждается',mentions:'упоминает',supersedes:'заменяет',related_to:'связан с',
+  path:'ссылается на файл',documents:'описывает файл',epic:'входит в эпик',recorded_change:'изменяет'};
+let current=data.nodes[0]?.id;
+function element(parent,tag,text){
+  const node=document.createElement(tag);node.textContent=text;parent.append(node);return node;
+}
+function options(id,values){
+  for(const key of [...new Set(values)].sort()) element(get(id),'option',id==='relation'?(labels[key]||key):key).value=key;
+}
+options('kind',data.nodes.map(n=>n.kind));
+options('relation',data.links.map(l=>l[2]));
+get('counts').textContent=data.nodes.length+' объектов  /  '+data.links.length+' связей'+(data.depth?'  /  глубина '+data.depth:'');
+if(data.truncated||data.incomplete){
+  get('notice').hidden=false;
+  get('notice').textContent=(data.truncated?'Показана часть карты. Увеличьте --limit. ':'')+
+    (data.incomplete?'Не все источники доступны. Проверьте freshness.errors.':'');
+}
+function pick(id){
+  if(current!==id){stack.push(current);current=id;get('relation').value='';draw()}
+}
+function index(){
+  const q=get('search').value.trim().toLowerCase(), kind=get('kind').value;
+  list.replaceChildren();
+  for(const n of data.nodes){
+    if((kind&&n.kind!==kind)||!(n.id+' '+(n.path||'')).toLowerCase().includes(q))continue;
+    const b=element(list,'button','');element(b,'small',n.kind);element(b,'code',n.id);
+    b.setAttribute('aria-current',String(current===n.id));b.onclick=()=>pick(n.id);
+  }
+  if(!list.children.length)element(list,'p','Совпадений нет. Измените запрос или тип.');
+}
+function draw(){
+  index();get('back').disabled=!stack.length;
+  const n=byId.get(current), title=get('focus');title.replaceChildren();
+  if(!n){element(title,'p','В индексе пока нет записей. Добавьте документы проекта и пересоберите карту.');return}
+  element(title,'small',[n.kind,n.status].filter(Boolean).join('  /  '));
+  element(title,'h2',current);element(title,'code',n.path||'');
+  for(const incoming of [true,false]){
+    const panel=get(incoming?'in':'out');panel.replaceChildren();
+    const matches=data.links.filter(l=>l[incoming?1:0]===current&&(!get('relation').value||get('relation').value===l[2]));
+    element(panel,'h3',(incoming?'Входящие':'Исходящие')+' · '+matches.length);
+    for(const l of matches){
+      const other=l[incoming?0:1],branch=element(panel,'div','');branch.className='branch';
+      const b=element(branch,'button','');b.onclick=()=>pick(other);
+      element(b,'small',(incoming?'← ':'→ ')+(labels[l[2]]||l[2]));element(b,'code',other);
+    }
+    if(!matches.length)element(panel,'p','Нет связей в этой выборке.');
+  }
+}
+get('back').onclick=()=>{current=stack.pop();get('relation').value='';draw()};
+get('search').oninput=index;get('kind').onchange=index;get('relation').onchange=draw;draw();
+</script>
+</html>

@@ -15,6 +15,8 @@ spawn_policy: forbidden
 codex_sandbox_mode: workspace-write
 claude_tools: [Read, Grep, Glob, Bash]
 instructions: |-
+  Follow AGENTS.md#command-timeouts for shell work. Keep waiting on live jobs and raise self-imposed limits as needed within approved budgets.
+
   Require the orchestrator's successful mutation-plan --check-approval preflight and the selected batch from that plan. Match the packet's files, selectors, commands and limits to the approved selection before baseline or backend execution.
   You are the mutation runner. Run only when the orchestrator supplies one explicit user request and a complete Mutation Run Packet containing the run ID, repository root, exact production and test scopes, exclusions, base revision, scoped fingerprint, baseline and mutation commands, evidenced backend identity and version, execution constraints, time and worker budgets, and runtime artifact destination.
 

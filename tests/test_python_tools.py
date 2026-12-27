@@ -206,7 +206,12 @@ class AdapterTests(Repository):
         self.assertEqual(emitted["developer_instructions"], agent["instructions"])
         self.assertEqual(core.frontmatter(core.text(self.root, ".claude/agents/reviewer.md"))["effort"], "high")
         self.assertEqual(core.frontmatter(core.text(self.root, ".claude/agents/reviewer.md"))["tools"], ", ".join(agent["claude_tools"]))
+        self.assertIn("## Command timeouts", core.text(self.root, "AGENTS.md"))
         for identity in core.load_yaml(self.root, ".ai/framework/manifest.yaml")["subagents"]:
+            if "Bash" in core.load_yaml(self.root, f".ai/framework/agents/{identity}.yaml")["claude_tools"]:
+                for platform, extension in (("codex", "toml"), ("claude", "md"), ("opencode", "md")):
+                    emitted_role = core.text(self.root, f".{platform}/agents/{identity}.{extension}")
+                    self.assertIn("AGENTS.md#command-timeouts", emitted_role)
             permissions = core.frontmatter(core.text(self.root, f".opencode/agents/{identity}.md"))["permission"]
             self.assertEqual(permissions["edit"], "allow" if identity == "implementer" else "deny")
             self.assertEqual(permissions["task"], "deny")
@@ -639,6 +644,55 @@ class AdapterModelResolution(Repository):
 
 
 class RuntimeTests(Repository):
+    def test_checks_new_cli_defaults_and_explicit_limit(self):
+        self.write("check.py", "print('ok')")
+        args = ["--root", str(self.root), "checks-new", "checks.json", "--stage", "task",
+                "--input", "check.py"]
+        command = [sys.executable, "check.py", "--timeout", "2"]
+        with contextlib.redirect_stdout(io.StringIO()):
+            for name, options in [("default", []), ("long", ["--timeout", "43200"])]:
+                self.assertEqual(forge.main(args + ["--id", name] + options + ["--"] + command), 0)
+        packet = json.loads(core.text(self.root, "checks.json"))
+        self.assertEqual([c["timeout_seconds"] for c in packet["checks"]], [21600, 43200])
+        self.assertTrue(all(c["argv"] == command for c in packet["checks"]))
+        report = runtime.checks(self.root, packet, execute=True)
+        self.assertTrue(report["passed"])
+        self.assertEqual([r["timeout_seconds"] for r in report["results"]], [21600, 43200])
+
+    def test_default_run_survives_half_hour(self):
+        # Advance only the runner's clock while a real child is alive.
+        with patch.object(runtime, "time", wraps=runtime.time) as clock:
+            clock.monotonic.side_effect = lambda: 0 if clock.monotonic.call_count == 1 else 1801
+            result = runtime.run([sys.executable, "-c", "import time; time.sleep(.1)"], self.root)
+        self.assertEqual(result["duration_seconds"], 1801)
+        self.assertEqual(result["exit_code"], 0)
+
+    def test_child_timeout_is_never_consumed_as_a_forge_option(self):
+        args = ["checks-new", "--id", "legacy", "--stage", "task", "--input", "check.py",
+                "packet.json", "python", "check.py", "--timeout", "30"]
+        with contextlib.redirect_stdout(io.StringIO()):
+            forge.main(["--root", str(self.root)] + args)
+        check = json.loads(core.text(self.root, "packet.json"))["checks"][0]
+        self.assertEqual(check["timeout_seconds"], 21600)
+        self.assertEqual(check["argv"], args[-4:])
+
+    def test_timeout_keeps_limit_log_and_never_replays_packet(self):
+        self.write("check.py", "import time; time.sleep(10)")
+        created = runtime.checks_new(self.root, "packet.json", "task", ["check.py"], "slow",
+                                     [sys.executable, "check.py"], timeout=.1)
+        self.assertIn("21600", created["warning"])
+        packet = json.loads(core.text(self.root, "packet.json"))
+        packet["checks"].append(dict(packet["checks"][0], id="later"))
+        with patch.object(runtime, "run", wraps=runtime.run) as launch:
+            report = runtime.checks(self.root, packet, execute=True)
+        self.assertEqual(launch.call_count, 1)
+        self.assertFalse(report["passed"])
+        self.assertEqual(report["unrun"], 1)
+        self.assertIn("self-imposed", report["action"])
+        result = report["results"][0]
+        self.assertEqual((result["failure"], result["exit_code"], result["timeout_seconds"]), ("timeout", 124, .1))
+        self.assertEqual(json.loads(core.text(self.root, result["log"]))["timeout_seconds"], .1)
+
     def test_windows_npm_wrapper_uses_entrypoint_and_preserves_prompt(self):
         if not shutil.which("node"):
             self.skipTest("Node compatibility runtime unavailable")
@@ -654,6 +708,7 @@ else console.log(JSON.stringify({result: fs.readFileSync(0, 'utf8'), args}));
         prompt = 'Quoted " & $(literal)\n日本語\n' + 'x' * 100000
         with patch.dict(os.environ, {"FORGE_CLAUDE_EXECUTABLE": str(wrapper)}):
             result = runtime.role(self.root, "claude", "reviewer", prompt, "opus", "medium")
+        self.assertEqual(result["timeout_seconds"], 21600)
         self.assertTrue(result["valid_output"])
         self.assertEqual(json.loads(result["stdout"])["result"], prompt)
         self.assertIn("plan", json.loads(result["stdout"])["args"])
@@ -1155,6 +1210,7 @@ class LifecycleTests(Repository):
         self.assertEqual(prompt.count(instructions), 1)
         self.assertIn("Assignment text", prompt)
         self.assertEqual(fake.call_args[0][4:6], ("project-review", "xhigh"))
+        self.assertEqual(fake.call_args[0][6], 21600)
         self.assertEqual(list((self.root / ".ai/local").glob("role-prompt-*.md")), [])
 
     def test_cli_next_id_json(self):

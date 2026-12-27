@@ -2,14 +2,73 @@
 from __future__ import annotations
 
 from collections import Counter
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 import re
 
-from forge_core import ForgeError, digest, frontmatter, text, within
+from forge_core import ForgeError, canonical, digest, frontmatter, text, within
 
 FINDING_ID = r"RF-[0-9]{2,}"
 REFERENCE = rf"(?:TASK|INV)-[0-9]+#{FINDING_ID}"
+
+
+def finding_items(meta):
+    values = meta.get("reusable_findings")
+    if isinstance(values, list) and meta.get("document_type") in ("task", "investigation"):
+        for item in values:
+            if isinstance(item, dict) and re.fullmatch(FINDING_ID, str(item.get("id"))):
+                yield f'{meta.get("id")}#{item["id"]}', item
+
+
+def verification(value, now=None):
+    """Optional content binding. Legacy findings retain their existing contract."""
+    fields = ("id", "claim", "applicability", "evidence_refs", "dependencies", "recheck_when",
+              "correction_of", "stale_after", "generated_by")
+    fingerprint = digest(canonical({k: value[k] for k in fields if k in value}).encode())
+    problems = []
+    bound = value.get("verified_sha256")
+    if "verified_sha256" in value and bound != fingerprint:
+        problems.append("Verification does not cover this finding revision")
+    for key in ("generated_by", "verified_by"):
+        if key in value and not re.fullmatch(r"(?:human|process|agent):\S+", str(value[key])):
+            problems.append(f"Invalid {key}")
+    expiry = value.get("stale_after")
+    if expiry is not None:
+        try:
+            instant = datetime.fromisoformat(str(expiry).replace("Z", "+00:00"))
+            if instant.tzinfo is None:
+                raise ValueError
+            if (now or datetime.now(timezone.utc)) >= instant:
+                problems.append("Finding has reached stale_after")
+        except (ValueError, OverflowError):
+            problems.append("Invalid stale_after timestamp")
+    return dict(content_sha256=fingerprint, bound=bound == fingerprint,
+                generated_by=value.get("generated_by"), verified_by=value.get("verified_by"),
+                stale_after=expiry, problems=problems)
+
+
+def resolve_reference(root, ref, paths, discovery_errors):
+    """Resolve directly against canonical owners even if SQLite is absent."""
+    from forge_records import metadata
+    ident, local = ref.split("#")
+    owners = []
+    for path in paths:
+        if not path.startswith(("execution/", "investigations/")):
+            continue
+        try:
+            meta = metadata(text(root, path))
+        except (ForgeError, OSError, UnicodeError):
+            discovery_errors.append(path)
+            continue
+        if meta.get("id") == ident:
+            owners.append((path, sum(key == ref for key, _ in finding_items(meta))))
+    if discovery_errors:
+        raise ForgeError("Incomplete coverage while resolving " + ref)
+    if len(owners) > 1 or (owners and owners[0][1] > 1):
+        raise ForgeError("Ambiguous finding reference: " + ref)
+    if not owners or not owners[0][1]:
+        raise ForgeError("Finding not found: " + ref)
+    return owners[0][0], local
 
 
 def finding_errors(value):
@@ -120,12 +179,19 @@ def dependency_check(root, dependency):
 
 def knowledge_check(root, record_path, finding=None):
     from forge_records import canonical_files, metadata
+    paths, discovery_errors = canonical_files(root)
+    ref = str(record_path).upper()
+    if re.fullmatch(REFERENCE, ref):
+        if finding is not None:
+            raise ForgeError("Use either a logical reference or a path with --finding")
+        record_path, finding = resolve_reference(root, ref, paths, discovery_errors)
     path = within(root, record_path)
     name = path.relative_to(Path(root).resolve()).as_posix()
-    paths, discovery_errors = canonical_files(root)
     if name not in paths:
         raise ForgeError("knowledge-check requires a canonical TASK or INV record")
     meta = frontmatter(text(root, name))
+    if re.fullmatch(REFERENCE, ref) and meta.get("id") != ref.split("#")[0]:
+        raise ForgeError("Finding owner changed during resolution")
     if meta.get("document_type") not in ("task", "investigation"):
         raise ForgeError("knowledge-check requires a TASK or INV")
     values = meta.get("reusable_findings", [])
@@ -137,7 +203,7 @@ def knowledge_check(root, record_path, finding=None):
     if finding and not selected:
         raise ForgeError("Finding not found in selected record")
     # Find additive corrections in canonical records without rewriting their sources.
-    corrections, source_count = {}, 0
+    corrections, source_count, correction_refs = {}, 0, {}
     for candidate in paths:
         try:
             other = metadata(text(root, candidate))
@@ -146,12 +212,15 @@ def knowledge_check(root, record_path, finding=None):
             for item in items if isinstance(items, list) else []:
                 if isinstance(item, dict) and isinstance(item.get("correction_of"), str):
                     corrections.setdefault(item["correction_of"], []).append(candidate)
+                    correction_refs.setdefault(item["correction_of"], []).append(f'{other.get("id")}#{item.get("id")}')
         except (ForgeError, OSError, UnicodeError):
             discovery_errors.append("Correction source unavailable")
     results = []
     for value in selected:
         errors = finding_errors(value)
         value = value if isinstance(value, dict) else {}
+        proof = verification(value)
+        errors.extend(proof["problems"])
         ident = value.get("id")
         if isinstance(ident, str) and counts[ident] > 1:
             errors.append("Duplicate finding ID")
@@ -168,7 +237,10 @@ def knowledge_check(root, record_path, finding=None):
             checks.append({"verdict": "unknown", "reason": "Correction discovery incomplete"})
         verdicts = {c["verdict"] for c in checks}
         verdict = "unknown" if errors else "changed" if "changed" in verdicts else "unknown" if "unknown" in verdicts else "unchanged"
-        results.append(dict(id=ident, status=value.get("status"), claim=value.get("claim"),
+        key = f'{meta.get("id")}#{ident}'
+        results.append(dict(id=ident, ref=key, verification=proof, correction_refs=correction_refs.get(key, []),
+                            verified_at=value.get("verified_at"), verified_revision=value.get("verified_revision"),
+                            status=value.get("status"), claim=value.get("claim"),
                             applicability=value.get("applicability"), evidence_refs=value.get("evidence_refs"),
                             recheck_when=value.get("recheck_when"), verdict=verdict,
                             dependencies=checks, problems=errors, correction_paths=correction_paths,
