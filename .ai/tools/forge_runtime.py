@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,76 @@ from forge_core import ForgeError, atomic_replace, canonical, digest, load_yaml,
 DEFAULT_CHECK_TIMEOUT = 6 * 60 * 60
 DEFAULT_ROLE_TIMEOUT = 6 * 60 * 60
 PREFLIGHT_TIMEOUT = 120
+
+
+def _file_identity(info):
+    return info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def local_cleanup(root, *, keep_days=7, epic_id=None, apply_token=None, include_logs=False):
+    """Prune only disposable Forge files. Never descend into arbitrary local trees."""
+    if keep_days < 0:
+        raise ForgeError("--keep-days must be non-negative")
+    cutoff = time.time_ns() - keep_days * 86400 * 10**9
+    rules = [
+        ("check-cache", r"[0-9a-f]{64}\.json"),
+        ("check-logs", r"[0-9a-f]{32}\.json"),
+        ("", r"role-prompt-[0-9a-f]{32}\.md"),
+    ]
+    if include_logs:
+        rules.append(("", r".+\.log"))
+    if epic_id is not None:
+        if not re.fullmatch(r"EPIC-[0-9]+", epic_id):
+            raise ForgeError("Expected an Epic ID for scratch cleanup")
+        rules.append((f"scratch/{epic_id}", None))
+    candidates = {}
+    warnings = []
+    for folder, pattern in rules:
+        base = Path(".ai/local") / folder
+        try:
+            directory = within(root, base)
+            if not directory.exists():
+                continue
+            for entry in directory.iterdir():
+                if pattern and not re.fullmatch(pattern, entry.name):
+                    continue
+                relative = (base / entry.name).as_posix()
+                try:
+                    info = within(root, relative).lstat()
+                    if stat.S_ISREG(info.st_mode) and (pattern is None or info.st_mtime_ns <= cutoff):
+                        candidates[relative] = _file_identity(info)
+                except (OSError, ForgeError) as exc:
+                    warnings.append(f"{relative}: {exc}")
+        except (OSError, ForgeError) as exc:
+            warnings.append(f"{base}: {exc}")
+
+    token = digest(canonical([str(root), keep_days, epic_id, include_logs, candidates]).encode())
+    report = {"keep_days": keep_days, "files": len(candidates),
+              "bytes": sum(item[1] for item in candidates.values()), "warnings": warnings}
+    if apply_token is None:
+        return dict(report, preview_token=token, paths=sorted(candidates))
+    if apply_token != token:
+        raise ForgeError("Local cleanup preview changed; preview again")
+    deleted = 0
+    for relative, expected in candidates.items():
+        try:
+            path = within(root, relative)
+            info = path.lstat()
+            if not stat.S_ISREG(info.st_mode) or expected != _file_identity(info):
+                warnings.append(f"Changed since scan: {relative}")
+                continue
+            path.unlink()
+            deleted += 1
+        except (OSError, ForgeError) as exc:
+            warnings.append(f"{relative}: {exc}")
+    if epic_id and any(name.startswith(f".ai/local/scratch/{epic_id}/") for name in candidates):
+        try:
+            scratch = within(root, f".ai/local/scratch/{epic_id}")
+            if not any(scratch.iterdir()):
+                scratch.rmdir()
+        except (OSError, ForgeError) as exc:
+            warnings.append(str(exc))
+    return dict(report, deleted=deleted)
 
 
 def positive(value, name):

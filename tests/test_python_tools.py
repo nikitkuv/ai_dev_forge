@@ -644,6 +644,31 @@ class AdapterModelResolution(Repository):
 
 
 class RuntimeTests(Repository):
+    def test_local_cleanup_age_scope_and_stale_preview(self):
+        names = ["check-logs/" + "a"*32 + ".json", "check-cache/" + "b"*64 + ".json",
+                 "role-prompt-" + "c"*32 + ".md", "old.log", "assignment.md",
+                 "metrics/" + "d"*32 + ".json", "adapter-transaction/journal.json",
+                 "index.db", "check-logs/custom.json", "scratch/EPIC-002/data.txt"]
+        paths = [self.write(".ai/local/" + name, "old") for name in names]
+        for path in paths:
+            os.utime(path, (100000, 100000))
+        fresh = self.write(".ai/local/check-logs/" + "e"*32 + ".json", "recent")
+        preview = runtime.local_cleanup(self.root)
+        self.assertEqual(preview["files"], 3)
+        self.assertEqual(runtime.local_cleanup(self.root, include_logs=True)["files"], 4)
+        with self.assertRaises(core.ForgeError):
+            runtime.local_cleanup(self.root, keep_days=-1)
+        paths[0].write_text("changed")
+        with self.assertRaises(core.ForgeError):
+            runtime.local_cleanup(self.root, apply_token=preview["preview_token"])
+        self.assertTrue(all(path.exists() for path in paths))
+        token = runtime.local_cleanup(self.root)["preview_token"]
+        with patch.object(Path, "unlink", autospec=True, side_effect=PermissionError("busy")):
+            self.assertEqual(len(runtime.local_cleanup(self.root, apply_token=token)["warnings"]), 2)
+        self.assertEqual(runtime.local_cleanup(self.root, apply_token=token)["deleted"], 2)
+        self.assertTrue(all(path.exists() for path in [fresh, paths[0], *paths[3:]]))
+        self.assertEqual(runtime.local_cleanup(self.root)["files"], 0)
+
     def test_checks_new_cli_defaults_and_explicit_limit(self):
         self.write("check.py", "print('ok')")
         args = ["--root", str(self.root), "checks-new", "checks.json", "--stage", "task",
@@ -1550,8 +1575,20 @@ class MutationTests(Repository):
         self.write("BACKLOG.md", core.text(self.root, "BACKLOG.md").replace(
             "| EPIC-001 | Example | TBD | — | — | P0 | READY | — | ACTIVE | — |",
             "| EPIC-001 | Example | TBD | — | — | P0 | READY | — | AWAITING EPIC ACCEPTANCE | — |"))
+        scratch = self.write(".ai/local/scratch/EPIC-001/output.txt", "temporary")
+        other = self.write(".ai/local/scratch/EPIC-002/output.txt", "active")
         preview = lifecycle.epic_complete(self.root, "EPIC-001")
-        lifecycle.epic_complete(self.root, "EPIC-001", apply_token=preview["preview_token"])
+        self.assertTrue(scratch.exists())
+        self.assertEqual(preview["local_cleanup"]["files"], 1)
+        result = lifecycle.epic_complete(self.root, "EPIC-001", apply_token=preview["preview_token"])
+        self.assertEqual(result["local_cleanup"]["deleted"], 1)
+        self.assertFalse(scratch.exists())
+        self.assertFalse(scratch.parent.exists())
+        self.assertTrue(other.exists())
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(forge.main(["--root", str(self.root), "local-clean", "--epic", "EPIC-001"]), 0)
+            with self.assertRaises(core.ForgeError):
+                forge.main(["--root", str(self.root), "local-clean", "--epic", "EPIC-002"])
         self.assertTrue((self.root / "execution/completed/EPIC-001-example").is_dir())
         # Terminal row leaves the live Backlog and lands verbatim in the archive.
         self.assertFalse(any(r["ID"] == "EPIC-001" for r in core.backlog_rows(self.root)))
@@ -1802,6 +1839,17 @@ class ArchiveTests(Repository):
         self.assertEqual(core.backlog_rows(self.root), [])
         self.assertEqual(core.archived_backlog_rows(self.root, "Epic Roadmap")[0]["cells"]["Status"], "CANCELLED")
 
+    def test_epic_completion_skips_changed_cleanup_without_losing_acceptance(self):
+        self.seeded(active=True)
+        self.write("BACKLOG.md", core.text(self.root, "BACKLOG.md").replace(
+            "| ACTIVE |", "| AWAITING EPIC ACCEPTANCE |"))
+        preview = lifecycle.epic_complete(self.root, "EPIC-001")
+        late = self.write(".ai/local/scratch/EPIC-001/late.txt", "new")
+        result = lifecycle.epic_complete(self.root, "EPIC-001", preview["preview_token"])
+        self.assertTrue(result["local_cleanup"]["warnings"])
+        self.assertTrue(late.exists())
+        self.assertTrue((self.root / "execution/completed/EPIC-001-example").is_dir())
+
     def test_epic_rollback_restores_backlog_and_removes_new_archive(self):
         task = self.seeded(active=True)
         # An orphan planned workspace fails post-write validation, forcing full rollback.
@@ -1811,9 +1859,11 @@ class ArchiveTests(Repository):
             "| EPIC-001 | Example | TBD | — | — | P0 | READY | — | ACTIVE | — |",
             "| EPIC-001 | Example | TBD | — | — | P0 | READY | — | AWAITING EPIC ACCEPTANCE | — |"))
         before = core.text(self.root, "BACKLOG.md")
+        scratch = self.write(".ai/local/scratch/EPIC-001/output.txt", "temporary")
         preview = lifecycle.epic_complete(self.root, "EPIC-001")
         with self.assertRaisesRegex(core.ForgeError, "validation failed"):
             lifecycle.epic_complete(self.root, "EPIC-001", apply_token=preview["preview_token"])
+        self.assertTrue(scratch.exists())
         self.assertEqual(core.text(self.root, "BACKLOG.md"), before)
         self.assertFalse((self.root / "BACKLOG-ARCHIVE.md").exists())
         self.assertTrue((self.root / "execution/active/EPIC-001-example").is_dir())

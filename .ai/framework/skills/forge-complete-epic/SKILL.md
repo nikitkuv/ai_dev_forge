@@ -11,6 +11,8 @@ For an Epic linked to a mutation campaign, preserve its campaign/batch/finding r
 
 Use Python fingerprints and `checks` with `stage: epic` to execute the approved aggregate commands and return compact evidence. Epic command reuse is disabled even with `--reuse`. Gather gate inputs mechanically: `evidence-check --epic <EPIC-ID>` reports all-DONE coverage, final fuzz evidence presence, and the aggregate fingerprint; `transition epic <EPIC-ID> --to <status>` executes each approved Backlog status edit (preview, then apply); `epic-complete <EPIC-ID>` performs the final atomic move to `execution/completed/` plus the Backlog row's archival to `BACKLOG-ARCHIVE.md`, with rollback. The epic-validator still independently assesses requirement/critical-path coverage and profile gates; a mechanical pass alone cannot complete this skill.
 
+Review `local_cleanup.paths` in the completion preview. Preserve anything still needed outside scratch and preview again after changes. Report cleanup warnings separately from Epic acceptance. Retry skipped housekeeping with `local-clean --epic <EPIC-ID>` using preview/apply, never by deleting the entire local directory.
+
 ## Enter Epic Validation
 
 Follow the approved quality profile. Exercise a critical user journey in an isolated app instance for UI changes, a consumer contract for API changes, and unit, reproducibility and leakage invariants for data or ML changes when applicable. Use recorded commands and safe fixtures only. Capture the minimal reproducer and observable outcome. Resolve unavailable capabilities under existing gates. Review configured `architecture` findings and check runtime dependencies manually.

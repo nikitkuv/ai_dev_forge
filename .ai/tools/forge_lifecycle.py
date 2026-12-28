@@ -1035,10 +1035,20 @@ def epic_complete(root, epic_id, apply_token=None):
     lines = updates.get("BACKLOG.md", text(root, "BACKLOG.md").encode()).decode().splitlines(keepends=True)
     backlog_bytes, archive_bytes = _archive_move(root, lines, "Epic Roadmap", epic_id, "COMPLETED")
     updates.update({"BACKLOG.md": backlog_bytes, ARCHIVE_PATH: archive_bytes})
+    from forge_runtime import local_cleanup
     if apply_token is None:
-        return mutation_preview(root, "epic-complete", updates, moves,
-                                description=f"Move {active} to completed and archive {epic_id} COMPLETED")[0]
-    return mutation_apply(root, "epic-complete", updates, apply_token, moves, validator=_validate_project)
+        result = mutation_preview(root, "epic-complete", updates, moves,
+                                  description=f"Move {active} to completed and archive {epic_id} COMPLETED")[0]
+        result["local_cleanup"] = local_cleanup(root, epic_id=epic_id)
+        result["preview_token"] += "." + result["local_cleanup"].pop("preview_token")
+    else:
+        lifecycle_token, _, cleanup_token = apply_token.partition(".")
+        result = mutation_apply(root, "epic-complete", updates, lifecycle_token, moves, validator=_validate_project)
+        try:
+            result["local_cleanup"] = local_cleanup(root, epic_id=epic_id, apply_token=cleanup_token)
+        except (ForgeError, OSError) as exc:
+            result["local_cleanup"] = {"deleted": 0, "warnings": [str(exc)]}
+    return result
 
 
 def _section_range(lines, heading):

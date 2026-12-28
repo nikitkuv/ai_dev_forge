@@ -63,6 +63,14 @@ Ownership is defined by `.ai/framework/manifest.yaml`.
 
 Generated Forge adapter entries are derived files, not project-owned files. `AGENTS.md` is the single full router shared by Codex and OpenCode; `CLAUDE.md` contains only `@AGENTS.md`. OpenCode discovers Forge skills from `.agents/skills/`, so Forge creates no duplicate `.opencode/skills/`. Do not edit managed outputs manually; put project-specific router additions only in `.ai/custom/router-shared.md`. Adapter synchronization detects manual edits, shows the regeneration diff, and requires explicit confirmation before overwriting a managed collision. The framework provides no default hooks, MCP server, CLI, or external lifecycle layer.
 
+## Disposable files
+
+`.ai/local/` is temporary Forge storage only. Project code, builds, packaging, deployment, tests and scripts must work with this directory absent. Never import, read, link to or copy required inputs from it, even through configuration, environment variables or fallback paths. Forge may recreate its own local state on demand.
+
+Store required artifacts in the project's established directories (for example `src/`, `assets/`, `config/` or `tests/fixtures/`). Track safe source inputs in version control or provide a documented reproducible generation or retrieval step targeting a project-owned path. Keep secrets in the project's secret store. If an artifact becomes a dependency, move it and update all consumers before relying on it. Verify affected commands in a clean checkout without pre-existing local files. Never delete a user's local state to simulate this check.
+
+Put disposable Epic outputs (temporary scripts, command packets, diagnostic logs) directly in `.ai/local/scratch/<EPIC-ID>/`. Use the exact Epic ID and a flat directory. Keep pending drafts, reusable inputs and recovery data outside scratch. Record durable evidence in TASK/plan before acceptance. Successful `epic-complete --apply` removes the previewed scratch files and expired Forge logs, cache and transient prompts. See `.ai/tools/USAGE.md` for retention and manual cleanup.
+
 ## Project-local integrations
 
 `.ai/integrations/` is an optional project-owned registry. A clean Forge project does not contain it and runs bootstrap, migration, adapter synchronization, validation, and the complete development lifecycle without connector discovery or integration-specific blockers.
