@@ -73,7 +73,7 @@ When `role_execution.mode` is `native_subagents`, Forge SHALL execute `epic-plan
 
 ### Requirement: Explicit external selection has no provider fallback
 
-Before an external role starts, the active orchestrator SHALL verify the prerequisites required by the selected mode. Missing runtime, executable, supported command surface, or authentication SHALL block that stage with actionable diagnostics. After external execution starts, a non-zero exit, timeout, malformed output, permission failure, or runtime/model/mode mismatch SHALL also block the stage. Forge SHALL NOT invoke a native subagent or the other external provider for the same attempt.
+Before an external role starts, the active orchestrator SHALL verify the prerequisites required by the selected mode. Missing runtime, executable, supported command surface, or authentication SHALL block that stage with actionable diagnostics. After external execution starts, a non-zero exit, confirmed termination, malformed output, permission failure, or runtime/model/mode mismatch SHALL also block the stage. A wait expiry or configured time threshold alone SHALL NOT block the stage or terminate a running role. Forge SHALL NOT invoke a native subagent or the other external provider for the same attempt.
 
 #### Scenario: Selected Codex route is unavailable
 - **WHEN** `claude_with_codex` preflight cannot establish every prerequisite

@@ -188,7 +188,9 @@ python .ai/tools/forge.py checks-new .ai/local/checks-focused.json --stage task 
 
 Writes (or, when the file exists, extends) an approved-checks packet from explicit argv arrays and input paths without shell interpolation. The written packet is accepted by `checks --execute` unchanged; duplicate check ids are rejected.
 
-Leave `--timeout` unset for ordinary checks. The default is 21600 seconds (6 hours) **per command**. For a known long run, allow headroom using e.g. `--timeout 43200` before `--`. Keep child flags after `--`. A shorter limit produces a warning and remains in effect. Check its source and honor explicit user, project and test budgets. Never add a shorter outer timer around a packet. Use a persistent session and continue polling the same job when a wait expires.
+Omit `--timeout` for ordinary checks. Forge writes `"timeout_seconds": null` and waits for exit. Optional `--timeout SECONDS` before `--` requests a one-time reminder. This also applies to numeric `timeout_seconds` in old packets, without edits. Python reports `threshold_reached` independently of the actual exit code. Keep child flags after `--` and preserve timeouts that are part of the behavior under test.
+
+Use a persistent shell session or a supported background job with a retrievable exit status. Never add an outer kill timer. Keep the handle and poll the same job across wait expiries. Python checks and external assignments report PID, elapsed seconds and output byte count on stderr once a minute. The final JSON stays on stdout. A quiet or buffered child can keep working without growing the output. Check logs, CPU, I/O and pending input before diagnosing a hang. If concerned, ask the user asynchronously and keep the job running while awaiting a reply. Silence never authorizes cancellation.
 
 ## Adapter rendering and recovery
 
@@ -237,7 +239,7 @@ The check packet is an explicit execution request, not proof of user authorizati
   "inputs_complete": false,
   "cacheable": false,
   "checks": [
-    {"id": "focused", "argv": ["python", "-m", "unittest", "tests.test_service"], "cwd": ".", "timeout_seconds": 21600}
+    {"id": "focused", "argv": ["python", "-m", "unittest", "tests.test_service"], "cwd": ".", "timeout_seconds": null}
   ]
 }
 ```
@@ -247,7 +249,7 @@ python .ai/tools/forge.py checks approved-checks.json --execute
 python .ai/tools/forge.py checks approved-checks.json --execute --reuse
 ```
 
-Existing packets retain their explicit `timeout_seconds`. Check for obsolete agent-chosen limits before running. For `failure: "timeout"` inspect the local log, elapsed time, limit and partial effects. Exit 124 alone can come from the child. If only your own timer interrupted a safe, repeatable check, raise it autonomously and run just that check in a fresh local packet with the same inputs, argv, cwd, stage and environment. Preserve the interrupted attempt, verify input freshness and complete any unrun checks. Never relax a timeout under test, replay side effects or raise an approved resource cap. Diagnose repeated interruptions before further action.
+Each check requires `timeout_seconds` set to null or a positive finite number. Passing the threshold never stops the command, skips subsequent checks or triggers a retry. Verify the actual exit status. Exit 124 can come from the child. If an external tool interrupted a command, inspect the log, inputs and partial effects. Preserve completed evidence and prefer a supported checkpoint. Only rerun interrupted work when safe, authorized and necessary. Check budgets before starting additional work.
 
 Reuse requires both cacheable and inputs_complete explicitly true. Approve that only for deterministic checks whose complete dependencies, test discovery inputs, tool environment, lockfiles and configuration are covered. New discovered files must enter the path set. Disable reuse for external services, mutable databases, nondeterminism, incomplete dependency knowledge or side-effect validation. The key covers packet, input fingerprints, launch executables, helper code and environment hash (not exposed values). Integrity of retained logs is checked before reuse. Changes to the scoped files during execution invalidate the result. Failures are not cached, checks stop on first failure and no automatic retries occur. `stage: epic` always executes, ignoring reuse.
 
@@ -265,7 +267,7 @@ python .ai/tools/forge.py role --orchestrator claude --role reviewer --prompt-fi
 
 Valid roles are investigator, solution-architect, epic-planner and reviewer. Pass the stage or mode and pointers to relevant evidence in the assignment. The external runner resolves the target provider's agent model and effort from the same mappings as adapter sync. Sync after changing settings to refresh native agents and legacy launchers.
 
-The existing approved role_execution.mode determines provider. Native mode stays native. The call performs one bounded preflight (120 seconds per probe). Use `--preflight` separately only for diagnosis. External assignments default to 21600 seconds (6 hours), adjustable with `role --timeout SECONDS` or, for legacy Node launchers, `FORGE_ROLE_TIMEOUT_MS` in milliseconds. Size the outer wait for the full assignment including preflight. A terminated role still blocks the stage. Set FORGE_CODEX_BIN or FORGE_CLAUDE_EXECUTABLE for an explicit installed executable. Windows native executables are preferred. Known npm wrappers run through their Node entrypoint, never shell interpolation. No installation, authentication, provider fallback or persisted model session is performed.
+The existing approved role_execution.mode determines provider. Native mode stays native. The call performs one preflight. Use `--preflight` separately only for diagnosis. Poll the same job through preflight and assignment. Python `role --timeout SECONDS` sets an optional reminder. Legacy Node launchers accept `FORGE_ROLE_TIMEOUT_MS` in positive integer milliseconds and report `threshold_reached` at completion. Neither setting terminates the role. A role that actually fails still blocks the stage. Set FORGE_CODEX_BIN or FORGE_CLAUDE_EXECUTABLE for an explicit installed executable. Windows native executables are preferred. Known npm wrappers run through their Node entrypoint, never shell interpolation. No installation, authentication, provider fallback or persisted model session is performed.
 
 Read the full neutral role contract and supply it with the exact assignment. With `--assignment-file <path>` the helper reads the complete neutral contract from `.ai/framework/agents/<role>.yaml` itself and concatenates it with the assignment exactly once into a transient prompt file that is removed after use — the contract never needs to pass through orchestrator context. `--prompt-file` remains for full manual prompts. A missing, malformed, or ID-mismatched contract fails before any model invocation. Keep prompt and assignment files private, in the project, and remove them after use. Output is bounded; empty/error/malformed Claude results fail. The orchestrator still validates protocol completeness and packet integrity. Legacy `.mjs` launchers remain supported for projects without Python; new helper logic lives in Python.
 

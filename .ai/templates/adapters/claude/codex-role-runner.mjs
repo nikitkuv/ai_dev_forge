@@ -101,7 +101,6 @@ function run(command, args, options = {}) {
     encoding: "utf8",
     input: options.input,
     maxBuffer: 16 * 1024 * 1024,
-    timeout: options.timeout ?? 120000,
     windowsHide: true
   };
   if (process.platform === "win32" && [".cmd", ".bat"].includes(extname(command).toLowerCase())) {
@@ -191,13 +190,15 @@ export function main(argv = process.argv.slice(2), env = process.env, cwd = proc
   if (!existsSync(promptFile)) throw new Error(`Prompt file does not exist: ${promptFile}`);
   const prompt = readFileSync(promptFile, "utf8");
   const runtimeEnv = buildRuntimeEnv(env);
-  const timeout = Number(env.FORGE_ROLE_TIMEOUT_MS || 21600000);
-  if (!Number.isFinite(timeout) || timeout <= 0) throw new Error("FORGE_ROLE_TIMEOUT_MS must be positive and finite.");
+  const timeout = env.FORGE_ROLE_TIMEOUT_MS ? Number(env.FORGE_ROLE_TIMEOUT_MS) : null;
+  if (timeout !== null && (!Number.isSafeInteger(timeout) || timeout <= 0)) throw new Error("FORGE_ROLE_TIMEOUT_MS must be a positive integer.");
+  const started = performance.now();
   const result = run(
     check.codexPath,
     ["exec", "--ephemeral", "--sandbox", "read-only", "--model", mapping.model, "--config", `model_reasoning_effort='${mapping.effort}'`, "--color", "never", "-"],
-    { cwd, env: runtimeEnv, input: prompt, timeout }
+    { cwd, env: runtimeEnv, input: prompt }
   );
+  const duration = performance.now() - started;
   const exitCode = result.error?.code === "ETIMEDOUT" ? 124 : result.error ? 1 : result.status === 0 && !result.stdout?.trim() ? 1 : result.status ?? 1;
   json({
     provider: "codex-cli",
@@ -210,6 +211,8 @@ export function main(argv = process.argv.slice(2), env = process.env, cwd = proc
     read_only: true,
     started: !result.error,
     timeout_ms: timeout,
+    duration_ms: Math.round(duration),
+    threshold_reached: timeout !== null && duration >= timeout,
     exit_code: exitCode,
     stdout: result.stdout ?? "",
     stderr: result.error?.message || result.stderr || "",

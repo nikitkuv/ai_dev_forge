@@ -11,6 +11,8 @@ Read the plan's optional `git_branch` and compare it with the current checkout b
 
 ## Reconstruct state from durable evidence
 
+Before rerunning interrupted work, check the original session, job status and logs per AGENTS.md#command-timeouts. Reattach to a live job. A lost handle alone does not establish that the job stopped.
+
 Use `context --task TASK-ID --stage resume` for bounded recovery. Compare the recorded and expected gates, branch, pending transactions and changed evidence. Continue from the earliest invalidated prerequisite. A selected candidate never overrides the approved plan order or user authority.
 
 1. Run `validate --project`. For a named TASK, run `python .ai/tools/forge.py context --task TASK-ID` and read its selected plan/TASK sections, dependencies, relevant Git diff and linked ADR/INV evidence. For project-wide recovery or work selection, run `next` and inspect the selected plan, its dependency rows and applicable Backlog decisions. For errors, incomplete coverage or detailed inventory use `context`, consume every metadata page and read `BACKLOG.md` in priority order. For the active/paused TASK and Epic check freshness with `evidence-check <TASK-path>` and `evidence-check --epic <EPIC-ID>`; rerun stale or insufficient evidence. For unresolved history questions run `python .ai/tools/forge.py query "<terms>" --workflow forge-resume-development` and read the relevant canonical sources. Limit integrations to relevant consumers and context-collector to unresolved interpretation. If Python is unavailable, collect equivalent evidence locally.

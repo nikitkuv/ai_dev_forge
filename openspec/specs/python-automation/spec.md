@@ -41,12 +41,25 @@ The renderer SHALL validate enabled model mappings and rendered YAML/TOML, prese
 
 ### Requirement: Command reuse is opt-in evidence reuse
 
-Checks SHALL use explicit argv arrays, cwd, finite timeout and an explicit file input set. Reuse requires approved complete deterministic inputs, unchanged fingerprints/commands/runtime/environment and intact passing logs. Failures SHALL NOT be cached; commands SHALL NOT be retried until green. Modified inputs during execution invalidate the result. External mutable state and incomplete closure disallow reuse. Epic checks SHALL always execute regardless of reuse flags.
+Checks SHALL use explicit argv arrays, cwd, a nullable timeout_seconds and an explicit file input set. Reuse requires approved complete deterministic inputs, unchanged fingerprints/commands/runtime/environment and intact passing logs. Failures SHALL NOT be cached; commands SHALL NOT be retried until green. Modified inputs during execution invalidate the result. External mutable state and incomplete closure disallow reuse. Epic checks SHALL always execute regardless of reuse flags.
 
 #### Scenario: Supporting test change
 - **WHEN** an input test file changes
 - **THEN** its command cache entry is inapplicable even if production code is unchanged
 - **AND** the existing production-only review reuse contract remains independent.
+
+### Requirement: Wait expiry preserves running work
+
+Forge SHALL treat execution timeouts as advisory, including legacy packet values, CLI arguments and role launcher settings. Agents SHALL use persistent execution for long commands and SHALL continue monitoring the same job after a wait expires. Elapsed time or silence alone SHALL NOT trigger termination, suspension, replay or a failure verdict. Agents MAY ask the user asynchronously while continuing to monitor the job. Agents SHALL NOT interpret the absence of a reply as permission to cancel.
+
+#### Scenario: Slow suite
+- **WHEN** a wait expires at 80 percent completion and the suite is still running
+- **THEN** the agent polls the same job until a terminal outcome and collects its exit status
+
+#### Scenario: Existing check packet with a numeric threshold
+- **WHEN** a check exceeds a numeric timeout_seconds
+- **THEN** Forge reports the threshold crossing, waits for the same process to exit and preserves the actual outcome
+- **AND** subsequent checks run according to normal pass and failure rules
 
 ### Requirement: Bounded Task Start grants do not imply acceptance
 

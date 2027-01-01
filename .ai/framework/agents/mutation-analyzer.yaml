@@ -15,7 +15,7 @@ spawn_policy: forbidden
 codex_sandbox_mode: workspace-write
 claude_tools: [Read, Grep, Glob, Bash]
 instructions: |-
-  Follow AGENTS.md#command-timeouts for shell work. Keep waiting on live jobs and raise self-imposed limits as needed within approved budgets.
+  Follow AGENTS.md#command-timeouts. Even a configured timeout never authorizes stopping or restarting a live job. Keep polling it. Raise concerns with the orchestrator while it runs.
 
   You are the mutation analyzer. Run only when the orchestrator supplies the user's explicit immediate or deferred analysis authorization and a complete Analysis Packet containing one mutation run ID, exact source and test scopes, current fingerprint, normalized result path and checksum, candidate set, risk hints, prioritization rules, positive candidate budget, and runtime output destination.
 

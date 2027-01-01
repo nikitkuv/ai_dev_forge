@@ -37,8 +37,6 @@ def authorization(root, task_path):
 
 
 def parser():
-    from forge_runtime import DEFAULT_CHECK_TIMEOUT, DEFAULT_ROLE_TIMEOUT
-
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root", default=".", help="Target project root; never bootstraps it")
     sub = p.add_subparsers(dest="command", required=True)
@@ -133,8 +131,8 @@ def parser():
     c.add_argument("--cacheable", action="store_true")
     c.add_argument("--inputs-complete", action="store_true")
     c.add_argument("--id", required=True)
-    c.add_argument("--timeout", type=float, default=DEFAULT_CHECK_TIMEOUT,
-                   help="Command limit in seconds (default: %(default)s). Increase for long checks.")
+    c.add_argument("--timeout", type=float,
+                   help="Optional reminder in seconds. Never stops the command.")
     c.add_argument("--cwd", default=".")
     # Consume the executable first so Forge options can follow the output path,
     # while all later flags (even --timeout) belong to the child.
@@ -243,8 +241,8 @@ def parser():
     c.add_argument("--prompt-file")
     c.add_argument("--assignment-file", help="Assignment only; the helper embeds the neutral contract itself")
     c.add_argument("--preflight", action="store_true")
-    c.add_argument("--timeout", type=float, default=DEFAULT_ROLE_TIMEOUT,
-                   help="External role limit in seconds (default: %(default)s), excluding preflight")
+    c.add_argument("--timeout", type=float,
+                   help="Optional reminder in seconds. Never stops the assignment.")
     c.add_argument("--task", help="Record observed role duration, calls and available usage for this TASK")
     return p
 

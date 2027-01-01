@@ -20,11 +20,13 @@ Reuse deterministic checks only with complete approved inputs, identical environ
 
 ## Command timeouts
 
-For tests, builds, scripts and agents, prefer a persistent session without a kill timer. A wait/poll expiry only returns control. Keep monitoring the same live job, including silent runs. Check progress and diagnose suspected hangs.
+Run tests, builds, scripts and roles in a persistent session. Avoid outer kill timers. Use supported background execution with a job ID, log and exit status. Even a configured timeout is only a reminder. Preserve actual test semantics.
 
-Never invent short caps (e.g. 30 min). Forge defaults to 6 h per check or external role. Leave `checks-new --timeout` unset unless a real constraint or longer runtime warrants it. Check old packets for stale limits. Allow more for slow jobs and multi-step wrappers. Raise your own limits autonomously. Cite the source of any shorter cap. Respect user, project, platform, test, fuzz and mutation limits.
+On wait expiry, poll the same job until exit. At 80% after 30 min, keep waiting. Never stop, pause, restart or declare failure for elapsed time or silence alone. Inspect logs and activity. If concerned, ask the user asynchronously while the job runs. Keep monitoring without a reply. Only cancel on explicit instruction or independent safety grounds.
 
-If your timer killed a job, inspect logs and side effects. Resume or retry only the interrupted, safe, authorized command with more time. Keep both outcomes. Never replay a live job, retry a real failure to get green or bypass role gates. Investigate repeated timeouts before returning a blocker.
+With Codex exec_command keep the session_id and poll via write_stdin with empty input. With Claude Bash use run_in_background for long jobs and track the task ID.
+
+If actually interrupted, verify exit, inputs and side effects. Prefer checkpoints. Retry only safe authorized unfinished work when necessary. Preserve results and role gates.
 
 ## Lifecycle and Git Gates
 
@@ -63,11 +65,11 @@ Use project models (see MODELS.md). Orchestrator handles dialogue, approvals, va
 
 Start `forge-prepare-epic` in chat. Ask about material choices before drafting affected Epic or TASK details.
 
-Resolve `role_execution.mode` first. Prefer `python .ai/tools/forge.py role --orchestrator <active> --role <role> --assignment-file <path>` for external routes. It runs one bounded preflight internally; separate `--preflight` is diagnostic only. Legacy .mjs launchers remain compatible.
+Resolve `role_execution.mode` first. Prefer `python .ai/tools/forge.py role --orchestrator <active> --role <role> --assignment-file <path>` for external routes. It runs one preflight internally. Separate `--preflight` is diagnostic only. Legacy .mjs launchers remain compatible.
 
 `claude_with_codex` requires Claude, fresh ephemeral read-only `codex exec` and the resolved Codex agent settings; never copy wrappers into user directories, create `BASH_ENV` or manipulate broker/app-server state. `codex_with_claude` requires Codex, Claude Code 2.1.203+, resolved Claude role settings, fresh non-persistent plan mode and restricted tools. Supply the complete neutral contract and exact assignment through stdin, using a secure temporary prompt file and removing it afterwards.
 
-`native_subagents` uses the active Codex, Claude Code, or OpenCode platform's matching generated agent with no external preflight; Claude native agents default to high effort. An OpenCode-led setup proposes this existing mode only without a prior approved route, and records it only after approval. There is no fallback: invalid configuration, active-orchestrator mismatch or runtime mismatch, timeout, permission failure, malformed output or packet-integrity failure blocks the stage. The orchestrator validates semantic output and owns transitions.
+`native_subagents` uses the active Codex, Claude Code, or OpenCode platform's matching generated agent with no external preflight; Claude native agents default to high effort. An OpenCode-led setup proposes this existing mode only without a prior approved route, and records it only after approval. There is no fallback: invalid configuration, active-orchestrator mismatch or runtime mismatch, confirmed termination, permission failure, malformed output or packet-integrity failure blocks the stage. The orchestrator validates semantic output and owns transitions.
 
 ## Ownership
 

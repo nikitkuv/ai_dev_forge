@@ -15,6 +15,8 @@ Review `local_cleanup.paths` in the completion preview. Preserve anything still 
 
 ## Enter Epic Validation
 
+Follow AGENTS.md#command-timeouts. Keep monitoring the same aggregate run across wait expiries, including configured thresholds. Check budgets before starting additional work. Never interrupt the live run solely because time elapsed.
+
 Follow the approved quality profile. Exercise a critical user journey in an isolated app instance for UI changes, a consumer contract for API changes, and unit, reproducibility and leakage invariants for data or ML changes when applicable. Use recorded commands and safe fixtures only. Capture the minimal reproducer and observable outcome. Resolve unavailable capabilities under existing gates. Review configured `architecture` findings and check runtime dependencies manually.
 
 When the Epic plan records `git_branch`, validate and complete the Epic on that branch.

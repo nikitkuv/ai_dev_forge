@@ -315,10 +315,10 @@ def _scoped_diff(root, base, paths):
     diff a path it does not track yet."""
     if not paths:
         return {"paths": 0, "diff": "", "untracked": [], "diff_sha256": digest(b"")}
-    result = git_capture(root, ["--literal-pathspecs", "diff", "--no-color", base, "--"] + paths, timeout=60)
+    result = git_capture(root, ["--literal-pathspecs", "diff", "--no-color", base, "--"] + paths)
     if result["exit_code"]:
         raise ForgeError(f"Git diff failed for base {base!r}: {result['stderr'].strip() or result['stdout'].strip()}")
-    listing = git_capture(root, ["--literal-pathspecs", "ls-files", "-z", "--others", "--exclude-standard", "--"] + paths, timeout=30)
+    listing = git_capture(root, ["--literal-pathspecs", "ls-files", "-z", "--others", "--exclude-standard", "--"] + paths)
     if listing["exit_code"]:
         raise ForgeError(f"Unable to list untracked review paths: {listing['stderr'].strip()}")
     untracked = [path for path in listing["stdout"].split("\0") if path]
@@ -1253,7 +1253,7 @@ def commit_scoped(root, task_path, message=None, paths=None, authorized=False):
     unrelated = outside_scope(staged_paths())
     if unrelated:
         raise ForgeError("Unrelated staged paths appeared before commit: " + ", ".join(unrelated))
-    committed = git_capture(root, ["commit", "-m", proposed], timeout=120)
+    committed = git_capture(root, ["commit", "-m", proposed])
     if committed["exit_code"]:
         raise ForgeError("git commit failed: " + committed["stderr"].strip())
     revision = git_capture(root, ["rev-parse", "HEAD"])

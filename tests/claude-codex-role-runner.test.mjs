@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -30,6 +31,7 @@ if (args[0] === "exec") {
     if (!required.every((value) => args.includes(value))) process.exit(8);
     if (process.env.FAKE_EXPECT_PROMPT && prompt !== process.env.FAKE_EXPECT_PROMPT) process.exit(9);
     if (process.env.BASH_ENV || process.env.CLAUDE_PLUGIN_DATA || process.env.CODEX_COMPANION_APP_SERVER_ENDPOINT) process.exit(10);
+    if (process.env.FAKE_SLOW) return setTimeout(() => console.log("Codex result"), 150);
     console.log("Codex result");
     process.exit(Number(process.env.FAKE_TASK_EXIT || 0));
   });
@@ -122,6 +124,21 @@ test("successful planner and reviewer calls pass the exact prompt through stdin"
     CLAUDE_PLUGIN_DATA: "must-not-leak",
     CODEX_COMPANION_APP_SERVER_ENDPOINT: "pipe:must-not-leak"
   }, work), 0);
+});
+
+test("Codex assignment completes even past a configured timeout", () => {
+  const { root, command } = fixture();
+  writeFileSync(join(root, "prompt.md"), "Review Packet");
+  for (const value of ["", "50"]) {
+    const result = spawnSync(process.execPath, [launcher, "--role", "reviewer", "--prompt-file", "prompt.md"], {
+      cwd: root, encoding: "utf8", env: { ...process.env, FORGE_CODEX_BIN: command, FORGE_ROLE_TIMEOUT_MS: value, FAKE_SLOW: value }
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.timeout_ms, value ? 50 : null);
+    assert.equal(report.threshold_reached, Boolean(value));
+    assert.equal(report.stdout.trim(), "Codex result");
+  }
 });
 
 test("a started task failure is returned as a Codex failure, not a fallback", () => {

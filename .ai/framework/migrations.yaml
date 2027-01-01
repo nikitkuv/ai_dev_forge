@@ -114,3 +114,6 @@ versions:
   "4.23.0":
     notes:
       - Sync tools and skills. The local search cache rebuilds on first use. Preserve existing navigation settings and historical findings. Verification binding and expiry are optional.
+  "4.24.0":
+    notes:
+      - Sync tools, router, skills, agents and role launchers. Forge timeouts now only report elapsed time, including numeric timeout_seconds in existing packets. No packet rewrite is required. Review any workflow that relied on automatic cancellation before starting work.

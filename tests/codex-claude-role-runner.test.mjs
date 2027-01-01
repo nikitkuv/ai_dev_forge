@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,7 +21,7 @@ function fixture() {
     }
     const prompt = readFileSync(0, "utf8");
     if (process.env.FAKE_EXPECT_PROMPT && prompt !== process.env.FAKE_EXPECT_PROMPT) process.exit(9);
-    if (process.env.FAKE_HANG === "1") setInterval(() => {}, 1000);
+    if (process.env.FAKE_SLOW === "1") setTimeout(() => console.log(JSON.stringify({ result: "CLEAN" })), 150);
     else {
       if (process.env.FAKE_OUTPUT === "malformed") console.log("not-json");
       else console.log(JSON.stringify({ result: "CLEAN", promptLength: prompt.length, args }));
@@ -65,13 +67,29 @@ test("planner and reviewer preserve multiline and large prompts", () => {
   assert.equal(main(["--role", "reviewer", "--prompt-file", "review.md", "--model", "opus", "--effort", "medium"], { ...env, FAKE_EXPECT_PROMPT: review }, root), 0);
 });
 
+test("Claude assignment completes even past a configured timeout", () => {
+  const { env, root } = fixture();
+  writeFileSync(join(root, "prompt.md"), "Review Packet");
+  const launcher = fileURLToPath(new URL("../.ai/templates/adapters/codex/claude-role-runner.mjs", import.meta.url));
+  for (const value of ["", "50"]) {
+    const result = spawnSync(process.execPath, [launcher, "--role", "reviewer", "--prompt-file", "prompt.md",
+      "--model", "opus", "--effort", "medium"], { cwd: root, encoding: "utf8",
+      env: { ...env, FORGE_ROLE_TIMEOUT_MS: value, FAKE_SLOW: "1" } });
+    assert.equal(result.status, 0, result.stderr);
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.timeout_ms, value ? 50 : null);
+    assert.equal(report.threshold_reached, Boolean(value));
+    assert.equal(report.timed_out, false);
+    assert.equal(report.result.result, "CLEAN");
+  }
+});
+
 test("preflight unavailability and started failures never fall back", () => {
   const { env, root } = fixture();
   writeFileSync(join(root, "prompt.md"), "packet");
   assert.equal(main(["--role", "reviewer", "--prompt-file", "prompt.md", "--model", "opus", "--effort", "medium"], { ...env, FAKE_AUTH: "missing" }, root), 2);
   assert.equal(main(["--role", "reviewer", "--prompt-file", "prompt.md", "--model", "opus", "--effort", "medium"], { ...env, FAKE_EXIT: "7" }, root), 7);
   assert.equal(main(["--role", "reviewer", "--prompt-file", "prompt.md", "--model", "opus", "--effort", "medium"], { ...env, FAKE_OUTPUT: "malformed" }, root), 1);
-  assert.equal(main(["--role", "reviewer", "--prompt-file", "prompt.md", "--model", "opus", "--effort", "medium"], { ...env, FAKE_HANG: "1", FORGE_ROLE_TIMEOUT_MS: "50" }, root), 124);
 });
 
 test("runner creates no prompt or session artifact of its own", () => {

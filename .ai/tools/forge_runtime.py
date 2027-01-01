@@ -1,4 +1,4 @@
-"""Bounded subprocesses, explicitly scoped check reuse, and local usage records."""
+"""Subprocess monitoring, explicitly scoped check reuse, and local usage records."""
 from __future__ import annotations
 
 import json
@@ -17,9 +17,7 @@ import uuid
 
 from forge_core import ForgeError, atomic_replace, canonical, digest, load_yaml, snapshot, text, within
 
-DEFAULT_CHECK_TIMEOUT = 6 * 60 * 60
-DEFAULT_ROLE_TIMEOUT = 6 * 60 * 60
-PREFLIGHT_TIMEOUT = 120
+PROGRESS_INTERVAL = 60
 
 
 def _file_identity(info):
@@ -137,8 +135,9 @@ def executable(command, env=None, cwd=None):
     return [str(path)]
 
 
-def run(argv, cwd, timeout=DEFAULT_CHECK_TIMEOUT, input_text=None, env=None, max_bytes=8 * 1024 * 1024):
-    positive(timeout, "timeout")
+def run(argv, cwd, timeout=None, input_text=None, env=None, max_bytes=8 * 1024 * 1024):
+    if timeout is not None:
+        positive(timeout, "timeout")
     positive(max_bytes, "max_bytes")
     if not isinstance(argv, list) or not argv or not all(isinstance(a, str) and "\0" not in a for a in argv):
         raise ForgeError("argv must be a non-empty string array")
@@ -153,28 +152,42 @@ def run(argv, cwd, timeout=DEFAULT_CHECK_TIMEOUT, input_text=None, env=None, max
                                    shell=False, start_new_session=os.name != "nt",
                                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
         reason = None
+        next_update = PROGRESS_INTERVAL
+        threshold_reported = False
         try:
             while process.poll() is None:
-                if time.monotonic() - started > timeout:
-                    reason = "timeout"
-                elif os.fstat(output.fileno()).st_size + os.fstat(error.fileno()).st_size > max_bytes:
+                elapsed = time.monotonic() - started
+                size = os.fstat(output.fileno()).st_size + os.fstat(error.fileno()).st_size
+                if size > max_bytes:
                     reason = "output_limit"
-                if reason:
                     terminate(process)
                     break
+                # Legacy packet and CLI timeouts are reminders only, even when explicitly set.
+                remind = timeout is not None and elapsed >= timeout and not threshold_reported
+                if remind or elapsed >= next_update:
+                    threshold_reported |= remind
+                    next_update = elapsed + PROGRESS_INTERVAL
+                    notice = f"Advisory threshold {timeout}s reached. " if remind else ""
+                    try:
+                        print(f"Forge PID {process.pid} still running after {int(elapsed)}s "
+                              f"({size} output bytes). {notice}Keep polling this job.", file=sys.stderr, flush=True)
+                    except (OSError, ValueError):
+                        pass  # A closed progress stream must not interrupt the child.
                 time.sleep(0.02)
         except BaseException:
             if process.poll() is None:
                 terminate(process)
             raise
+        duration = time.monotonic() - started
         output.seek(0)
         error.seek(0)
         stdout = output.read(max_bytes + 1)
         stderr = error.read(max_bytes + 1)
         if len(stdout) + len(stderr) > max_bytes:
             reason = reason or "output_limit"
-        return {"exit_code": 124 if reason == "timeout" else 125 if reason else process.returncode,
-                "failure": reason, "timeout_seconds": timeout, "duration_seconds": round(time.monotonic() - started, 4),
+        return {"exit_code": 125 if reason else process.returncode,
+                "failure": reason, "timeout_seconds": timeout, "duration_seconds": round(duration, 4),
+                "threshold_reached": timeout is not None and duration >= timeout,
                 "stdout": stdout[:max_bytes].decode("utf-8", "replace").replace("\r\n", "\n"),
                 "stderr": stderr[:max_bytes].decode("utf-8", "replace").replace("\r\n", "\n")}
 
@@ -211,7 +224,10 @@ def checks(root, packet, execute=False, reuse=False):
     env.update(extra_env)
     keys = []
     for item in commands:
-        positive(item.get("timeout_seconds"), "check timeout_seconds")
+        if "timeout_seconds" not in item:
+            raise ForgeError("Specify timeout_seconds as null or a positive reminder interval")
+        if item["timeout_seconds"] is not None:
+            positive(item["timeout_seconds"], "check timeout_seconds")
         argv = item.get("argv")
         if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv):
             raise ForgeError("Each check needs argv")
@@ -241,6 +257,7 @@ def checks(root, packet, execute=False, reuse=False):
         results.append({"id": item.get("id"), "argv": item["argv"], "cwd": item.get("cwd", "."),
                         "exit_code": result["exit_code"], "failure": result["failure"],
                         "timeout_seconds": item["timeout_seconds"],
+                        "threshold_reached": result["threshold_reached"],
                         "duration_seconds": result["duration_seconds"], "log": log_path.relative_to(root).as_posix(),
                         "log_sha256": digest(log_path.read_bytes()),
                         "diagnostics": diagnostics(result),
@@ -254,17 +271,13 @@ def checks(root, packet, execute=False, reuse=False):
               and before["fingerprint"] == after["fingerprint"], "reused": False,
               "fingerprint": before["fingerprint"], "inputs_changed": before["fingerprint"] != after["fingerprint"],
               "results": results, "unrun": len(commands) - len(results)}
-    if results[-1]["failure"] == "timeout":
-        report["action"] = ("Inspect the log, input changes and partial effects. If only a self-imposed timer "
-                            "interrupted a safe, repeatable check, raise its timeout_seconds and rerun that "
-                            "check alone. Preserve both attempts and respect explicit budgets.")
     if eligible and report["passed"]:
         cache.parent.mkdir(parents=True, exist_ok=True)
         cache.write_text(canonical(report), encoding="utf-8")
     return report
 
 
-def checks_new(root, output, stage, inputs, check_id, argv, timeout=DEFAULT_CHECK_TIMEOUT, cacheable=False,
+def checks_new(root, output, stage, inputs, check_id, argv, timeout=None, cacheable=False,
                inputs_complete=False, cwd="."):
     """Write (or extend) an approved-checks packet from explicit values; no shell."""
     if stage not in ("task", "epic"):
@@ -273,7 +286,8 @@ def checks_new(root, output, stage, inputs, check_id, argv, timeout=DEFAULT_CHEC
         raise ForgeError("A check id is required")
     if not isinstance(argv, list) or not argv or not all(isinstance(a, str) and "\0" not in a and a.strip() for a in argv):
         raise ForgeError("argv must be a non-empty string array")
-    positive(timeout, "check timeout_seconds")
+    if timeout is not None:
+        positive(timeout, "check timeout_seconds")
     if not isinstance(inputs, list) or not inputs or not all(isinstance(p, str) and p for p in inputs):
         raise ForgeError("inputs must be explicit non-empty file paths")
     check = {"id": check_id, "argv": argv, "cwd": cwd, "timeout_seconds": timeout}
@@ -296,9 +310,8 @@ def checks_new(root, output, stage, inputs, check_id, argv, timeout=DEFAULT_CHEC
     atomic_replace(path, (canonical(packet) + "\n").encode())
     report = {"written": path.relative_to(Path(root).resolve()).as_posix(), "checks": len(packet["checks"]),
               "timeout_seconds": timeout}
-    if timeout < DEFAULT_CHECK_TIMEOUT:
-        report["warning"] = (f"Below the {DEFAULT_CHECK_TIMEOUT}s default. Verify the source of this limit "
-                             "before execution. Remove arbitrary caps and preserve explicit budgets.")
+    if timeout is not None:
+        report["warning"] = "Advisory only. Forge keeps the same command running past this threshold."
     return report
 
 
@@ -497,7 +510,7 @@ def codex_events(stream):
     return answer, totals
 
 
-def role(root, provider, role_name, prompt, model, effort, timeout=DEFAULT_ROLE_TIMEOUT, preflight_only=False):
+def role(root, provider, role_name, prompt, model, effort, timeout=None, preflight_only=False):
     from forge_adapters import ROUTED_ROLES
     if role_name not in ROUTED_ROLES or provider not in ("codex", "claude"):
         raise ForgeError("Unsupported role/provider")
@@ -507,7 +520,7 @@ def role(root, provider, role_name, prompt, model, effort, timeout=DEFAULT_ROLE_
            {"BASH_ENV", "CLAUDE_PLUGIN_DATA", "CODEX_COMPANION_APP_SERVER_ENDPOINT", "CODEX_COMPANION_SESSION_ID"}}
     override = env.get("FORGE_CODEX_BIN" if provider == "codex" else "FORGE_CLAUDE_EXECUTABLE")
     command = override or (shutil.which(provider + ".exe") if os.name == "nt" else None) or provider
-    version = run([command, "--version"], root, PREFLIGHT_TIMEOUT, env=env)
+    version = run([command, "--version"], root, env=env)
     if version["exit_code"]:
         raise ForgeError(f"{provider} version preflight failed: {version['failure'] or version['stderr']}")
     if provider == "claude":
@@ -515,16 +528,16 @@ def role(root, provider, role_name, prompt, model, effort, timeout=DEFAULT_ROLE_
         match = re.search(r"(\d+)\.(\d+)\.(\d+)", version["stdout"])
         if not match or tuple(map(int, match.groups())) < (2, 1, 203):
             raise ForgeError("Claude Code 2.1.203+ required")
-        auth = run([command, "auth", "status"], root, PREFLIGHT_TIMEOUT, env=env)
+        auth = run([command, "auth", "status"], root, env=env)
         try:
             authenticated = json.loads(auth["stdout"]).get("loggedIn") is True
         except (ValueError, AttributeError):
             authenticated = False
     else:
-        help_result = run([command, "exec", "--help"], root, PREFLIGHT_TIMEOUT, env=env)
+        help_result = run([command, "exec", "--help"], root, env=env)
         if help_result["exit_code"]:
             raise ForgeError("codex exec unavailable")
-        auth = run([command, "login", "status"], root, PREFLIGHT_TIMEOUT, env=env)
+        auth = run([command, "login", "status"], root, env=env)
         authenticated = auth["exit_code"] == 0
     if auth["exit_code"] or not authenticated:
         raise ForgeError(f"{provider} authentication preflight failed")

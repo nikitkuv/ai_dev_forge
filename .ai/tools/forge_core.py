@@ -383,7 +383,7 @@ def git_status(root):
     try:
         result = subprocess.run(["git", "-c", f"safe.directory={Path(root).resolve().as_posix()}",
                                  "-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z", "--untracked-files=all"],
-                                cwd=root, capture_output=True, timeout=15)
+                                cwd=root, capture_output=True)
         if result.returncode:
             return {"available": False, "error": result.stderr.decode("utf-8", "replace").strip()}
         chunks = result.stdout.decode("utf-8", "replace").split("\0")
@@ -397,7 +397,7 @@ def git_status(root):
             changes.append(item)
             index += 1
         return {"available": True, "changes": changes, "branch": current_git_branch(root)}
-    except (OSError, subprocess.TimeoutExpired, ForgeError) as exc:
+    except (OSError, ForgeError) as exc:
         return {"available": False, "error": str(exc)}
 
 
@@ -533,16 +533,16 @@ def workflow_state(content):
     return value
 
 
-def git_capture(root, arguments, timeout=30):
-    """Run one read-only Git command with the same safety options as git_status."""
+def git_capture(root, arguments):
+    """Wait for Git and any project hooks to finish, including long test runs."""
     try:
         result = subprocess.run(["git", "-c", f"safe.directory={Path(root).resolve().as_posix()}",
                                  "-c", "core.fsmonitor=false"] + arguments,
-                                cwd=root, capture_output=True, timeout=timeout)
+                                cwd=root, capture_output=True)
         return {"exit_code": result.returncode,
                 "stdout": result.stdout.decode("utf-8", "replace"),
                 "stderr": result.stderr.decode("utf-8", "replace")}
-    except (OSError, subprocess.TimeoutExpired) as exc:
+    except OSError as exc:
         return {"exit_code": -1, "stdout": "", "stderr": str(ex)}
 
 
